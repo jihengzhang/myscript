@@ -1,32 +1,83 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+files=()
+while (( $# )); do
+    case "$1" in
+        --cert)
+            if (( $# < 2 )) || [[ -z "$2" || "$2" == --* ]]; then
+                echo "Missing file after --cert." >&2
+                exit 1
+            fi
+            files+=("$2")
+            shift 2
+            ;;
+        --help|-h)
+            echo "Usage: bash install-ca.sh [--cert FILE ...]"
+            echo "Without --cert, inspect the known certificate files beside this script."
+            echo "Verify each displayed SHA-256 fingerprint with your IT team before confirming."
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            exit 1
+            ;;
+    esac
+done
+
 if [[ ${EUID} -eq 0 ]]; then
     echo "Run this script as the desktop user, not as root or with sudo." >&2
     exit 1
 fi
 
+if [[ ! -r /etc/os-release ]]; then
+    echo "Cannot identify the operating system: /etc/os-release is missing." >&2
+    exit 1
+fi
+. /etc/os-release
+case "${ID:-}" in
+    ubuntu)
+        ca_dir=/usr/local/share/ca-certificates
+        ca_extension=crt
+        ;;
+    sles|sles_sap|opensuse-leap)
+        ca_dir=/etc/pki/trust/anchors
+        ca_extension=pem
+        ;;
+    *)
+        echo "Unsupported operating system: ${ID:-unknown}" >&2
+        exit 1
+        ;;
+esac
+
 for command in openssl certutil sudo update-ca-certificates; do
     if ! command -v "$command" >/dev/null 2>&1; then
-        echo "Missing command: $command. Install the required SUSE packages first." >&2
+        echo "Missing command: $command. Install the required package for $ID first." >&2
         exit 1
     fi
 done
 
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+if (( ${#files[@]} == 0 )); then
+    for file in GEEnterpriseRootCA21.cer GEExternalCA21.cer \
+        GEHCRootCA1.cer GEHCRootCA2.cer \
+        GEHCRootCA1.pem gehealthcarerootca1.pem gehealthcarerootca2.pem; do
+        [[ ! -f "$script_dir/$file" ]] || files+=("$script_dir/$file")
+    done
+fi
+
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
-files=(
-    GEEnterpriseRootCA21.cer GEExternalCA21.cer
-    GEHCRootCA1.cer GEHCRootCA2.cer
-    GEHCRootCA1.pem gehealthcarerootca1.pem gehealthcarerootca2.pem
-)
 declare -A seen
 certs=()
 fingerprints=()
 
 for file in "${files[@]}"; do
-    [[ -f "$file" ]] || continue
+    if [[ ! -f "$file" || ! -r "$file" ]]; then
+        echo "Cannot read certificate: $file" >&2
+        exit 1
+    fi
     if grep -q 'PRIVATE KEY-----' "$file"; then
         echo "Private key found in $file; refusing to import it." >&2
         exit 1
@@ -68,7 +119,7 @@ for file in "${files[@]}"; do
 done
 
 if (( ${#certs[@]} == 0 )); then
-    echo "No supported CA files found in the current directory." >&2
+    echo "No supported CA files found beside the script; use --cert FILE to select one." >&2
     exit 1
 fi
 
@@ -83,7 +134,7 @@ else
 fi
 
 echo
-echo "System trust: /etc/pki/trust/anchors"
+echo "System trust: $ca_dir ($ID)"
 echo "Chromium NSS database: $nssdb"
 echo "Trusting a root allows it to authenticate websites."
 echo "Verify each SHA-256 fingerprint with your organization's IT team first."
@@ -92,6 +143,8 @@ if [[ "$answer" != y && "$answer" != Y ]]; then
     echo "Cancelled; no trust stores changed."
     exit 1
 fi
+
+sudo -v
 
 if [[ ! -e "$nssdb/cert9.db" && ! -e "$nssdb/cert8.db" && ! -e "$nssdb/key4.db" && ! -e "$nssdb/key3.db" && ! -e "$nssdb/pkcs11.txt" ]]; then
     certutil -d "sql:$nssdb" -N --empty-password
@@ -138,12 +191,23 @@ for i in "${!certs[@]}"; do
     fi
 done
 
-sudo -v
 for i in "${!certs[@]}"; do
-    sudo install -m 0644 -- "${certs[$i]}" "/etc/pki/trust/anchors/ge-root-${fingerprints[$i]}.pem"
+    target="$ca_dir/ge-root-${fingerprints[$i]}.$ca_extension"
+    if [[ -e "$target" ]]; then
+        installed=$(openssl x509 -in "$target" -noout -fingerprint -sha256)
+        installed=${installed#*=}
+        installed=${installed//:/}
+        if [[ "$installed" != "${fingerprints[$i]}" ]]; then
+            echo "Existing system certificate differs: $target" >&2
+            exit 1
+        fi
+        echo "Already installed in system store: $target"
+    else
+        sudo install -m 0644 -- "${certs[$i]}" "$target"
+    fi
 done
 sudo update-ca-certificates
 
 echo
-echo "Done. Completely exit and restart Chrome, then test your sites."
+echo "Done. Completely exit and restart Edge or Chrome, then test your sites."
 echo "NSS database: $nssdb"

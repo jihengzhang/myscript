@@ -16,6 +16,7 @@ code { font-family: Consolas, monospace; }
 <h1>How to install CA in SUSE in VirtualBox</h1>
 <p>本指南将公司根 CA 安装到 VirtualBox 中 SUSE 的系统信任库及当前用户的 Chromium/Chrome NSS 证书库，以便使用公司网络时验证 HTTPS 证书。实际网络代理和浏览器配置可能不同。</p>
 <div class="notice"><strong>安全提示：</strong>只信任通过公司 IT 或其他可信渠道获取的根 CA。在导入前，务必与 IT 核对脚本显示的 SHA-256 指纹。受信任的根 CA 可用于认证网站。不要导入私钥，也不要通过关闭 TLS 验证来绕过错误。</div>
+<p>脚本同时支持 Ubuntu 和 SLES：Ubuntu 使用 <code>/usr/local/share/ca-certificates/</code>，SLES 使用 <code>/etc/pki/trust/anchors/</code>。系统和浏览器信任库是分别配置的，应用可能使用不同证书库。</p>
 
 <h2>1. 准备文件</h2>
 <h3>Windows：导出证书</h3>
@@ -45,6 +46,9 @@ gehealthcarerootca2.pem</pre>
 <pre><code>sudo zypper install openssl mozilla-nss-tools ca-certificates
 cd /path/to/certificate-folder
 bash ./install-ca.sh</code></pre>
+<p>不带参数会列出目录中所有受支持的证书。只安装指定证书时，使用 <code>--cert</code>，可重复传入该参数；文件路径相对于当前目录：</p>
+<pre><code>bash ./install-ca.sh --cert ./gehealthcarerootca1.pem</code></pre>
+<p>在 Ubuntu 上，依赖包通常为 <code>openssl</code>、<code>libnss3-tools</code> 和 <code>ca-certificates</code>。使用运行 Edge 或 Chrome 的普通桌面用户执行脚本；确认前必须通过可信渠道核实所选证书的全部指纹。</p>
 <p>脚本会列出证书信息和指纹；核对后输入 <code>y</code> 确认。脚本使用 <code>sudo</code> 更新系统信任库，请按提示输入密码；<strong>不要用 sudo 运行整个脚本</strong>，否则会修改错误用户的浏览器证书库。运行后完全退出 Chrome 的所有窗口并重新打开。</p>
 <p>系统根证书以指纹命名写入 <code>/etc/pki/trust/anchors/</code>，然后执行 <code>update-ca-certificates</code>。脚本还会更新当前用户的 NSS 库；已有相同证书时复用它，而不是反复添加。重复运行是安全的。</p>
 
@@ -52,6 +56,7 @@ bash ./install-ca.sh</code></pre>
 <pre><code>trust list | grep -i -A 3 'GE'
 curl -I https://github.com</code></pre>
 <p>确认 GlobalProtect 处于需要测试的状态。然后在 Chrome 中打开 <code>https://github.com</code> 及其他需要的网站。<code>curl</code> 成功只说明该次请求通过了 curl 所使用的信任配置，并不能保证 Chrome 使用同一网络路径或信任配置。请勿分享响应中的 cookie 或其他敏感信息。</p>
+<p>Ubuntu 系统 curl 可以用 <code>/usr/bin/curl -I https://cn.bing.com</code> 测试。Conda 环境中的 curl 可能使用独立 CA 库；可使用 <code>curl --cacert /etc/ssl/certs/ca-certificates.crt -I https://cn.bing.com</code> 单次测试系统证书库，不会修改 Conda 的配置。不同网络、代理和浏览器的结果可能不同。</p>
 
 <h2>4. 排查</h2>
 <ul>

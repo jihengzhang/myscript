@@ -1,0 +1,350 @@
+警告：以下为过时的历史记录，不代表当前配置；不要照此执行命令。请查看 README.md。
+╔════════════════════════════════════════════════════════════════╗
+║                                                                ║
+║           Ubuntu 静态 IP 配置完整解决方案                      ║
+║                                                                ║
+║                      📋 文件清单                               ║
+║                                                                ║
+╚════════════════════════════════════════════════════════════════╝
+
+
+📦 核心文件
+════════════════════════════════════════════════════════════════
+
+✨ set-static-ip.sh (主工具)
+   ├─ 完全自动化脚本
+   ├─ 参数验证
+   ├─ 配置备份
+   ├─ 彩色输出
+   └─ 自动重启网络
+   
+   使用方式：
+   $ sudo bash set-static-ip.sh \
+       --interface enp4s0f2np2 \
+       --ip 10.189.131.205 \
+       --netmask 24 \
+       --gateway 10.189.130.1 \
+       --dns "8.8.8.8 114.114.114.114"
+
+
+📚 文档和参考
+════════════════════════════════════════════════════════════════
+
+📖 how-to-set-static-ip.html (完整指南)
+   ├─ 图形化界面
+   ├─ 彩色代码块
+   ├─ 参数说明表格
+   ├─ 常见问题解答
+   ├─ 子网掩码速查表
+   ├─ DNS 推荐列表
+   └─ 故障排查指南
+   
+   打开方式：
+   $ xdg-open how-to-set-static-ip.html    # Linux
+   $ open how-to-set-static-ip.html         # macOS
+   $ start how-to-set-static-ip.html        # Windows
+
+
+📝 QUICK_REFERENCE.sh (快速参考)
+   ├─ 常见场景示例
+   ├─ 子网掩码速查
+   ├─ DNS 推荐列表
+   ├─ 常用命令集合
+   └─ 恢复原配置方法
+   
+   查看方式：
+   $ bash QUICK_REFERENCE.sh
+
+
+📄 README.md (详细说明)
+   ├─ 快速开始指南
+   ├─ 参数说明
+   ├─ 常见场景代码
+   ├─ 常用命令集合
+   ├─ 常见问题解答
+   ├─ 子网掩码表
+   └─ DNS 推荐列表
+   
+   查看方式：
+   $ cat README.md
+   或用 Markdown 阅读器打开
+
+
+🎓 DEMO.sh (互动演示)
+   ├─ 使用场景演示
+   ├─ 命令示例
+   ├─ 参数说明
+   ├─ 多网卡配置
+   ├─ 故障排查步骤
+   └─ 交互式演示
+   
+   运行方式：
+   $ bash DEMO.sh
+
+
+🗂️ INDEX.txt (本文件)
+   └─ 文件清单和使用指南
+
+
+快速开始 (3 步)
+════════════════════════════════════════════════════════════════
+
+1️⃣  准备参数：
+    网卡名称：enp4s0f2np2 (用 ip link show 查看)
+    IP 地址：10.189.131.205
+    子网掩码：24
+    网关：10.189.130.1
+    DNS：8.8.8.8 114.114.114.114 (可选)
+
+
+2️⃣  运行脚本：
+    sudo bash set-static-ip.sh \
+      --interface enp4s0f2np2 \
+      --ip 10.189.131.205 \
+      --netmask 24 \
+      --gateway 10.189.130.1 \
+      --dns "8.8.8.8 114.114.114.114"
+
+
+3️⃣  验证配置：
+    ip addr show
+    # 应该看到 10.189.131.205/24 valid_lft forever
+
+
+常见使用场景
+════════════════════════════════════════════════════════════════
+
+🏠 家庭网络 (192.168.1.x)
+─────────────────────────────
+$ sudo bash set-static-ip.sh \
+    --interface eth0 \
+    --ip 192.168.1.100 \
+    --netmask 24 \
+    --gateway 192.168.1.1
+
+
+🏢 公司网络 (10.x.x.x)
+─────────────────────────────
+$ sudo bash set-static-ip.sh \
+    --interface enp4s0f2np2 \
+    --ip 10.0.0.50 \
+    --netmask 24 \
+    --gateway 10.0.0.1 \
+    --dns "10.0.0.254"
+
+
+📡 自动执行（无需确认）
+─────────────────────────────
+$ sudo bash set-static-ip.sh \
+    --interface eth0 \
+    --ip 192.168.1.100 \
+    --netmask 24 \
+    --gateway 192.168.1.1 \
+    --yes
+
+
+🌐 多 DNS 配置
+─────────────────────────────
+$ sudo bash set-static-ip.sh \
+    --interface eth0 \
+    --ip 10.0.0.100 \
+    --netmask 24 \
+    --gateway 10.0.0.1 \
+    --dns "8.8.8.8 1.1.1.1 114.114.114.114"
+
+
+脚本参数说明
+════════════════════════════════════════════════════════════════
+
+必需参数：
+─────────────────────────────
+--interface <name>      网卡名称 (例如: enp4s0f2np2, eth0)
+--ip <address>          IP 地址 (例如: 10.189.131.205)
+--netmask <bits>        子网掩码位数 (例如: 24)
+--gateway <address>     网关地址 (例如: 10.189.130.1)
+
+
+可选参数：
+─────────────────────────────
+--dns <servers>         DNS 服务器，空格分隔
+                        (例如: "8.8.8.8 114.114.114.114")
+--yes                   跳过确认提示
+--help                  显示帮助信息
+
+
+常用命令
+════════════════════════════════════════════════════════════════
+
+网卡和 IP 管理：
+─────────────────────────────
+ip link show                    查看所有网卡
+ip addr show                    查看 IP 配置
+ip addr show eth0               查看特定网卡
+ip route show                   查看路由/网关
+
+
+Netplan 管理：
+─────────────────────────────
+sudo netplan validate           验证配置文件语法
+sudo netplan apply              应用配置
+sudo netplan apply --debug      显示详细错误信息
+cat /etc/netplan/*.yaml         查看配置文件
+
+
+网络服务管理：
+─────────────────────────────
+sudo systemctl restart networking       重启网络
+systemctl status NetworkManager         查看状态
+sudo systemctl restart NetworkManager   重启 NetworkManager
+
+
+DNS 和网络测试：
+─────────────────────────────
+cat /etc/resolv.conf            查看 DNS 配置
+ping 8.8.8.8                    测试网络连接
+nslookup google.com             测试 DNS 解析
+dig @8.8.8.8 google.com         查询特定 DNS
+
+
+恢复原配置
+════════════════════════════════════════════════════════════════
+
+脚本会自动备份原配置到：
+  /etc/netplan/01-network-manager-all.yaml.backup
+
+恢复步骤：
+─────────────────────────────
+# 检查备份是否存在
+ls -l /etc/netplan/01-network-manager-all.yaml.backup
+
+# 恢复备份
+sudo cp /etc/netplan/01-network-manager-all.yaml.backup \
+       /etc/netplan/01-network-manager-all.yaml
+
+# 应用配置
+sudo netplan apply
+
+# 验证
+ip addr show
+
+
+子网掩码速查表
+════════════════════════════════════════════════════════════════
+
+CIDR    掩码              主机数      用途
+─────────────────────────────────────────────────────────────
+/24     255.255.255.0       254       最常用
+/25     255.255.255.128     126       分割子网
+/26     255.255.255.192      62       小型网络
+/16     255.255.0.0       65534      大型网络
+/8      255.0.0.0      16777214      运营商级
+
+
+DNS 推荐列表
+════════════════════════════════════════════════════════════════
+
+Google DNS:         8.8.8.8, 8.8.4.4
+Cloudflare DNS:     1.1.1.1, 1.0.0.1
+Aliyun DNS:         223.5.5.5, 223.6.6.6
+OpenDNS:            208.67.222.222, 208.67.220.220
+Quad9:              9.9.9.9, 149.112.112.112
+
+
+故障排查检查清单
+════════════════════════════════════════════════════════════════
+
+□ 验证配置文件语法
+  $ sudo netplan validate
+
+□ 查看详细错误
+  $ sudo netplan apply --debug
+
+□ 检查 IP 地址设置
+  $ ip addr show
+
+□ 检查网关设置
+  $ ip route show
+
+□ 测试网络连接
+  $ ping 8.8.8.8
+
+□ 检查 DNS
+  $ cat /etc/resolv.conf
+  $ nslookup google.com 8.8.8.8
+
+□ 查看 NetworkManager 状态
+  $ systemctl status NetworkManager
+
+□ 重启网络服务
+  $ sudo systemctl restart networking
+
+□ 检查是否有 IP 冲突
+  $ ping <你的-IP-地址>
+
+
+获取帮助
+════════════════════════════════════════════════════════════════
+
+查看脚本帮助：
+  $ sudo bash set-static-ip.sh --help
+
+查看快速参考：
+  $ bash QUICK_REFERENCE.sh
+
+查看完整指南：
+  打开 how-to-set-static-ip.html (用浏览器)
+
+查看详细文档：
+  $ cat README.md
+
+运行互动演示：
+  $ bash DEMO.sh
+
+
+关键信息
+════════════════════════════════════════════════════════════════
+
+配置文件位置：
+  /etc/netplan/01-network-manager-all.yaml
+
+备份文件位置：
+  /etc/netplan/01-network-manager-all.yaml.backup
+
+配置文件权限：
+  600 (仅所有者可读写)
+
+支持的系统版本：
+  Ubuntu 20.04+ (使用 Netplan)
+
+配置是否永久？
+  是的，重启后仍然有效
+
+
+下次快速使用
+════════════════════════════════════════════════════════════════
+
+1. 复制或保存这些文件到方便的位置
+2. 下次需要配置时，直接使用脚本：
+   
+   sudo bash set-static-ip.sh \
+     --interface <网卡> \
+     --ip <IP> \
+     --netmask <掩码> \
+     --gateway <网关>
+
+3. 或查看快速参考：
+   
+   bash QUICK_REFERENCE.sh
+
+4. 或打开完整指南：
+   
+   用浏览器打开 how-to-set-static-ip.html
+
+
+╔════════════════════════════════════════════════════════════════╗
+║                                                                ║
+║                      ✨ 祝您使用愉快！✨                        ║
+║                                                                ║
+║            所有工具都已准备好，可以快速配置静态 IP 了           ║
+║                                                                ║
+╚════════════════════════════════════════════════════════════════╝

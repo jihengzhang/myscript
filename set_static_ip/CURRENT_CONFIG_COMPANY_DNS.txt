@@ -1,0 +1,317 @@
+警告：以下为过时的历史记录，不代表当前配置；不要照此执行命令。请查看 README.md。
+╔════════════════════════════════════════════════════════════════╗
+║                                                                ║
+║            当前系统配置（带公司内部 DNS）                       ║
+║                                                                ║
+╚════════════════════════════════════════════════════════════════╝
+
+
+✅ 已配置的网络参数
+════════════════════════════════════════════════════════════════
+
+IP 地址：       10.189.131.205
+子网掩码：      24 (255.255.255.0)
+网关：         10.189.130.1
+
+DNS 服务器（4 个）：
+  1️⃣  10.56.56.56        ← 公司内部 DNS（主）
+  2️⃣  10.56.56.156       ← 公司内部 DNS（备用）
+  3️⃣  8.8.8.8            ← Google DNS
+  4️⃣  114.114.114.114    ← 阿里云 DNS
+
+
+📁 配置文件信息
+════════════════════════════════════════════════════════════════
+
+配置文件：     /etc/netplan/01-network-manager-all.yaml
+备份文件：     /etc/netplan/01-network-manager-all.yaml.backup.*
+
+配置文件内容：
+─────────────────────────────
+network:
+  version: 2
+  renderer: NetworkManager
+  ethernets:
+    enp4s0f2np2:
+      dhcp4: no
+      addresses: [10.189.131.205/24]
+      routes:
+        - to: default
+          via: 10.189.130.1
+      nameservers:
+        addresses: [10.56.56.56, 10.56.56.156, 8.8.8.8, 114.114.114.114]
+
+
+🔍 验证配置状态
+════════════════════════════════════════════════════════════════
+
+【查看 IP 配置】
+  $ ip addr show enp4s0f2np2
+  
+  应该看到：
+  inet 10.189.131.205/24 ... valid_lft forever
+
+【查看网关】
+  $ ip route show
+  
+  应该看到：
+  default via 10.189.130.1 dev enp4s0f2np2 proto static
+
+【查看 DNS 配置】
+  $ cat /etc/netplan/01-network-manager-all.yaml
+  
+  应该看到 nameservers 配置
+
+【测试 DNS 解析（公司内部）】
+  $ nslookup <公司内部域名> 10.56.56.56
+  
+  或测试外网：
+  $ nslookup google.com 10.56.56.56
+
+【测试网络连接】
+  $ ping 8.8.8.8
+
+
+🛠️ 常用管理命令
+════════════════════════════════════════════════════════════════
+
+【查看网络配置】
+  $ ip addr show enp4s0f2np2        # 查看 IP
+  $ ip route show                   # 查看路由/网关
+  $ cat /etc/netplan/01-network-manager-all.yaml   # 查看配置文件
+
+【重新应用配置】
+  $ sudo netplan apply
+
+【重启网络服务】
+  $ sudo systemctl restart NetworkManager
+
+【查看 NetworkManager 状态】
+  $ systemctl status NetworkManager
+
+【监控网络流量】
+  $ sudo ifstat enp4s0f2np2
+
+
+📝 恢复原配置
+════════════════════════════════════════════════════════════════
+
+如果需要恢复原配置，使用自动备份的文件：
+
+【查看备份文件】
+  $ ls -lh /etc/netplan/*.backup*
+
+【恢复最新备份】
+  $ sudo cp /etc/netplan/01-network-manager-all.yaml.backup.* \
+           /etc/netplan/01-network-manager-all.yaml
+  
+  $ sudo netplan apply
+
+【手动编辑恢复 DHCP】
+  $ sudo nano /etc/netplan/01-network-manager-all.yaml
+  
+  修改为：
+  dhcp4: yes
+  
+  删除 routes 和 nameservers 部分
+  
+  $ sudo netplan apply
+
+
+✨ DNS 解析优先级
+════════════════════════════════════════════════════════════════
+
+配置的 DNS 服务器按以下顺序尝试：
+
+1. 10.56.56.56        ← 首先尝试公司内部 DNS（主）
+   用途：访问公司内部网址
+   
+2. 10.56.56.156       ← 其次尝试公司内部 DNS（备用）
+   用途：当主 DNS 不可用时使用
+   
+3. 8.8.8.8            ← 再次尝试 Google DNS
+   用途：访问外网和一般网址
+   
+4. 114.114.114.114    ← 最后尝试阿里云 DNS
+   用途：作为备用的外网 DNS
+
+
+🌐 访问不同网址的解析流程
+════════════════════════════════════════════════════════════════
+
+【访问公司内部网址】
+  例如：http://intranet.company.com
+  
+  流程：
+  1. 系统先向 10.56.56.56 查询
+  2. 公司 DNS 返回公司内部 IP
+  3. 成功访问
+  
+  验证：
+  $ nslookup intranet.company.com 10.56.56.56
+
+【访问外网】
+  例如：http://google.com
+  
+  流程：
+  1. 向 10.56.56.56 查询（如果支持转发）
+  2. 若失败，自动向 8.8.8.8 查询
+  3. 返回外网 IP
+  4. 成功访问
+  
+  验证：
+  $ nslookup google.com
+
+
+⚠️ 可能的问题和解决方案
+════════════════════════════════════════════════════════════════
+
+【问题 1】公司内部网址无法解析
+─────────────────────────────
+原因：公司 DNS 服务器不可用或需要特殊配置
+
+解决方案：
+1. 确认 DNS 地址正确：10.56.56.56 10.56.56.156
+2. 测试连接：ping 10.56.56.56
+3. 测试 DNS：nslookup google.com 10.56.56.56
+4. 联系网络管理员确认 DNS 配置
+5. 检查防火墙是否阻止 DNS 查询（53 端口）
+
+【问题 2】所有网址都无法解析
+─────────────────────────────
+原因：所有 DNS 都失败
+
+解决方案：
+1. 检查网络连接：ping 8.8.8.8
+2. 检查 DNS 配置：cat /etc/netplan/01-network-manager-all.yaml
+3. 重新应用配置：sudo netplan apply
+4. 重启网络：sudo systemctl restart NetworkManager
+5. 检查是否有 NetworkManager 冲突
+
+【问题 3】外网速度慢
+─────────────────────────────
+原因：公司 DNS 转发到外网 DNS 存在延迟
+
+解决方案：
+1. 使用更快的公共 DNS：8.8.8.8 或 1.1.1.1
+2. 或配置 DNS 顺序，把快速 DNS 放在前面
+3. 更新 /etc/netplan/01-network-manager-all.yaml
+4. 重新应用配置
+
+
+📊 DNS 测试和诊断
+════════════════════════════════════════════════════════════════
+
+【测试特定 DNS 服务器】
+─────────────────────────────
+# 测试公司内部 DNS
+nslookup intranet.company.com 10.56.56.56
+nslookup intranet.company.com 10.56.56.156
+
+# 测试 Google DNS
+nslookup google.com 8.8.8.8
+
+# 测试阿里云 DNS
+nslookup google.com 114.114.114.114
+
+
+【查看系统使用的 DNS】
+─────────────────────────────
+# 查看 resolv.conf
+cat /etc/resolv.conf
+
+# 查看 Netplan 配置
+cat /etc/netplan/01-network-manager-all.yaml
+
+# 查看 NetworkManager 配置
+nmcli device show enp4s0f2np2
+
+
+【DNS 延迟测试】
+─────────────────────────────
+# 测试查询响应时间
+dig @10.56.56.56 intranet.company.com
+dig @8.8.8.8 google.com
+
+# 显示查询时间（Query time）
+
+
+【追踪 DNS 查询过程】
+─────────────────────────────
+# 显示详细的 DNS 查询信息
+dig +trace google.com
+dig +trace intranet.company.com @10.56.56.56
+
+
+🔧 高级配置选项
+════════════════════════════════════════════════════════════════
+
+【优先级调整】
+如果想优先使用外网 DNS，可以调整顺序：
+
+network:
+  version: 2
+  renderer: NetworkManager
+  ethernets:
+    enp4s0f2np2:
+      dhcp4: no
+      addresses: [10.189.131.205/24]
+      routes:
+        - to: default
+          via: 10.189.130.1
+      nameservers:
+        addresses: [8.8.8.8, 10.56.56.56, 10.56.56.156, 114.114.114.114]
+
+
+【搜索域配置】
+如果公司网址需要自动补全域名，可添加：
+
+network:
+  version: 2
+  renderer: NetworkManager
+  ethernets:
+    enp4s0f2np2:
+      dhcp4: no
+      addresses: [10.189.131.205/24]
+      routes:
+        - to: default
+          via: 10.189.130.1
+      nameservers:
+        addresses: [10.56.56.56, 10.56.56.156, 8.8.8.8, 114.114.114.114]
+        search: [company.com, internal.company.com]
+
+
+🎯 下次配置参考
+════════════════════════════════════════════════════════════════
+
+如果需要再次配置或修改，直接使用脚本：
+
+$ sudo bash set-static-ip.sh \
+  --interface enp4s0f2np2 \
+  --ip 10.189.131.205 \
+  --netmask 24 \
+  --gateway 10.189.130.1 \
+  --dns "10.56.56.56 10.56.56.156 8.8.8.8 114.114.114.114" \
+  --yes
+
+
+📞 联系信息
+════════════════════════════════════════════════════════════════
+
+如遇到问题，请提供以下信息给网络管理员：
+
+✓ IP 地址：10.189.131.205/24
+✓ 网关：10.189.130.1
+✓ DNS 配置：10.56.56.56, 10.56.56.156, 8.8.8.8, 114.114.114.114
+✓ 网卡名称：enp4s0f2np2
+✓ 操作系统：Ubuntu 20.04+
+✓ 配置方式：Netplan
+
+
+╔════════════════════════════════════════════════════════════════╗
+║                                                                ║
+║            ✅ 配置完成！公司内部网络已连接                      ║
+║                                                                ║
+║                   可以访问公司内部网址了                        ║
+║                                                                ║
+╚════════════════════════════════════════════════════════════════╝

@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ubuntu 静态 IP 配置指南</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px 20px;
+            text-align: center;
+        }
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        .header p {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+        .content {
+            padding: 40px;
+        }
+        .section {
+            margin-bottom: 40px;
+        }
+        .section h2 {
+            color: #667eea;
+            font-size: 1.8em;
+            margin-bottom: 15px;
+            border-bottom: 3px solid #667eea;
+            padding-bottom: 10px;
+        }
+        .section h3 {
+            color: #764ba2;
+            font-size: 1.3em;
+            margin-top: 20px;
+            margin-bottom: 10px;
+        }
+        .info-box {
+            background: #f0f4ff;
+            border-left: 4px solid #667eea;
+            padding: 15px 20px;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+        .warning-box {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px 20px;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+        .success-box {
+            background: #d4edda;
+            border-left: 4px solid #28a745;
+            padding: 15px 20px;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+        code {
+            background: #f5f5f5;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+            color: #d63384;
+        }
+        pre {
+            background: #2d2d2d;
+            color: #f8f8f2;
+            padding: 20px;
+            border-radius: 5px;
+            overflow-x: auto;
+            margin: 15px 0;
+            font-size: 0.95em;
+            line-height: 1.4;
+        }
+        pre code {
+            background: none;
+            color: #f8f8f2;
+            padding: 0;
+        }
+        .parameter-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+            background: white;
+        }
+        .parameter-table th {
+            background: #667eea;
+            color: white;
+            padding: 12px;
+            text-align: left;
+        }
+        .parameter-table td {
+            border: 1px solid #ddd;
+            padding: 12px;
+        }
+        .parameter-table tr:nth-child(even) {
+            background: #f9f9f9;
+        }
+        .step {
+            background: #f9f9f9;
+            padding: 20px;
+            margin: 15px 0;
+            border-radius: 5px;
+            border-left: 4px solid #667eea;
+        }
+        .step strong {
+            color: #667eea;
+        }
+        .footer {
+            background: #f5f5f5;
+            padding: 20px;
+            text-align: center;
+            color: #666;
+            font-size: 0.9em;
+        }
+        ul, ol {
+            margin-left: 20px;
+            margin-top: 10px;
+        }
+        li {
+            margin-bottom: 8px;
+        }
+        .highlight {
+            background: yellow;
+            padding: 2px 4px;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div style="background:#fff3cd;color:#3b2500;padding:20px">
+      <strong>警告：</strong>本页面是旧版说明，IP、DNS、验证命令和脚本使用方式可能不正确。
+      旧脚本已停用；请以同目录 README.md 顶部的最新说明为准。
+    </div>
+    <div class="container">
+        <div class="header">
+            <h1>🌐 Ubuntu 静态 IP 配置</h1>
+            <p>使用 Netplan 配置固定 IP 地址完整指南</p>
+        </div>
+        
+        <div class="content">
+            <!-- 概述 -->
+            <div class="section">
+                <h2>📋 概述</h2>
+                <p>本指南介绍如何在 Ubuntu 20.04+ 系统上配置固定 IP 地址。Ubuntu 20.04+ 使用 Netplan 作为网络配置工具，替代了传统的 <code>/etc/network/interfaces</code> 方法。</p>
+                <div class="info-box">
+                    <strong>💡 提示：</strong>提供了自动化脚本 <code>set-static-ip.sh</code>，可以一键配置静态 IP。
+                </div>
+            </div>
+
+            <!-- 方法一：自动脚本 -->
+            <div class="section">
+                <h2>🚀 方法一：自动脚本（推荐）</h2>
+                <p>最简单快捷的方法是使用提供的自动化脚本。</p>
+                
+                <h3>使用方式</h3>
+                <pre><code>sudo bash set-static-ip.sh \
+  --interface enp4s0f2np2 \
+  --ip 10.189.131.205 \
+  --netmask 24 \
+  --gateway 10.189.130.1 \
+  --dns "8.8.8.8 114.114.114.114"</code></pre>
+
+                <h3>参数说明</h3>
+                <table class="parameter-table">
+                    <thead>
+                        <tr>
+                            <th>参数</th>
+                            <th>说明</th>
+                            <th>示例</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><code>--interface</code></td>
+                            <td>网卡名称（必需）</td>
+                            <td>enp4s0f2np2, eth0</td>
+                        </tr>
+                        <tr>
+                            <td><code>--ip</code></td>
+                            <td>IP 地址（必需）</td>
+                            <td>10.189.131.205</td>
+                        </tr>
+                        <tr>
+                            <td><code>--netmask</code></td>
+                            <td>子网掩码位数（必需）</td>
+                            <td>24, 25, 16</td>
+                        </tr>
+                        <tr>
+                            <td><code>--gateway</code></td>
+                            <td>网关地址（必需）</td>
+                            <td>10.189.130.1</td>
+                        </tr>
+                        <tr>
+                            <td><code>--dns</code></td>
+                            <td>DNS 服务器（可选，空格分隔）</td>
+                            <td>"8.8.8.8 114.114.114.114"</td>
+                        </tr>
+                        <tr>
+                            <td><code>--yes</code></td>
+                            <td>跳过确认提示（可选）</td>
+                            <td>-</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h3>快速示例</h3>
+                <div class="step">
+                    <strong>示例 1：基础配置</strong>
+                    <pre><code>sudo bash set-static-ip.sh \
+  --interface enp4s0f2np2 \
+  --ip 192.168.1.100 \
+  --netmask 24 \
+  --gateway 192.168.1.1</code></pre>
+                </div>
+                
+                <div class="step">
+                    <strong>示例 2：完整配置含 DNS</strong>
+                    <pre><code>sudo bash set-static-ip.sh \
+  --interface eth0 \
+  --ip 10.0.0.50 \
+  --netmask 24 \
+  --gateway 10.0.0.1 \
+  --dns "8.8.8.8 1.1.1.1" \
+  --yes</code></pre>
+                </div>
+
+                <div class="success-box">
+                    <strong>✅ 脚本会自动：</strong>
+                    <ul>
+                        <li>检查网卡是否存在</li>
+                        <li>生成 Netplan 配置文件</li>
+                        <li>验证配置语法</li>
+                        <li>应用配置并重启网络</li>
+                        <li>验证配置是否成功</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- 方法二：手动配置 -->
+            <div class="section">
+                <h2>🔧 方法二：手动配置</h2>
+                <p>如果需要更细粒度的控制，可以手动编辑 Netplan 配置文件。</p>
+
+                <h3>步骤 1：查看网卡名称</h3>
+                <pre><code>ip link show
+# 或
+ifconfig -a</code></pre>
+
+                <h3>步骤 2：编辑 Netplan 配置文件</h3>
+                <pre><code>sudo nano /etc/netplan/01-network-manager-all.yaml</code></pre>
+
+                <h3>步骤 3：配置文件模板</h3>
+                <pre><code>network:
+  version: 2
+  renderer: NetworkManager
+  ethernets:
+    enp4s0f2np2:              # 替换为实际网卡名称
+      dhcp4: no
+      addresses: [10.189.131.205/24]  # IP/子网掩码
+      routes:
+        - to: default
+          via: 10.189.130.1   # 网关地址
+      nameservers:
+        addresses: [8.8.8.8, 114.114.114.114]  # DNS</code></pre>
+
+                <h3>步骤 4：验证配置语法</h3>
+                <pre><code>sudo netplan validate</code></pre>
+
+                <h3>步骤 5：应用配置</h3>
+                <pre><code>sudo netplan apply</code></pre>
+
+                <h3>步骤 6：验证配置</h3>
+                <pre><code>ip addr show
+# 检查是否显示静态 IP "valid_lft forever"</code></pre>
+            </div>
+
+            <!-- 配置说明 -->
+            <div class="section">
+                <h2>📝 配置文件说明</h2>
+                
+                <h3>关键字段解释</h3>
+                <table class="parameter-table">
+                    <thead>
+                        <tr>
+                            <th>字段</th>
+                            <th>说明</th>
+                            <th>示例</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><code>version</code></td>
+                            <td>Netplan 配置版本</td>
+                            <td>2</td>
+                        </tr>
+                        <tr>
+                            <td><code>renderer</code></td>
+                            <td>网络渲染器（NetworkManager 或 systemd-networkd）</td>
+                            <td>NetworkManager</td>
+                        </tr>
+                        <tr>
+                            <td><code>dhcp4: no</code></td>
+                            <td>禁用 DHCP，使用静态 IP</td>
+                            <td>-</td>
+                        </tr>
+                        <tr>
+                            <td><code>addresses</code></td>
+                            <td>IP 地址和子网掩码（CIDR 格式）</td>
+                            <td>[10.189.131.205/24]</td>
+                        </tr>
+                        <tr>
+                            <td><code>routes</code></td>
+                            <td>路由配置（包括默认网关）</td>
+                            <td>-</td>
+                        </tr>
+                        <tr>
+                            <td><code>nameservers.addresses</code></td>
+                            <td>DNS 服务器列表</td>
+                            <td>[8.8.8.8, 114.114.114.114]</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h3>子网掩码速查表</h3>
+                <table class="parameter-table">
+                    <thead>
+                        <tr>
+                            <th>CIDR 表示法</th>
+                            <th>掩码</th>
+                            <th>主机数</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>/24</td>
+                            <td>255.255.255.0</td>
+                            <td>254</td>
+                        </tr>
+                        <tr>
+                            <td>/25</td>
+                            <td>255.255.255.128</td>
+                            <td>126</td>
+                        </tr>
+                        <tr>
+                            <td>/16</td>
+                            <td>255.255.0.0</td>
+                            <td>65534</td>
+                        </tr>
+                        <tr>
+                            <td>/8</td>
+                            <td>255.0.0.0</td>
+                            <td>16777214</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 常见问题 -->
+            <div class="section">
+                <h2>❓ 常见问题</h2>
+
+                <h3>Q: 如何查看当前网络配置？</h3>
+                <pre><code>ip addr show
+# 或查看配置文件
+cat /etc/netplan/01-network-manager-all.yaml</code></pre>
+
+                <h3>Q: 如何恢复 DHCP 配置？</h3>
+                <pre><code>sudo netplan edit
+# 修改为：
+#   dhcp4: yes
+# 然后保存应用
+sudo netplan apply</code></pre>
+
+                <h3>Q: 配置未生效怎么办？</h3>
+                <div class="step">
+                    <strong>检查步骤：</strong>
+                    <ol>
+                        <li>验证配置文件语法：<code>sudo netplan validate</code></li>
+                        <li>查看错误信息：<code>sudo netplan apply --debug</code></li>
+                        <li>重启网络服务：<code>sudo systemctl restart networking</code></li>
+                        <li>检查 NetworkManager 状态：<code>systemctl status NetworkManager</code></li>
+                    </ol>
+                </div>
+
+                <h3>Q: 多个网卡如何配置？</h3>
+                <pre><code>network:
+  version: 2
+  renderer: NetworkManager
+  ethernets:
+    eth0:
+      dhcp4: no
+      addresses: [192.168.1.100/24]
+      routes:
+        - to: default
+          via: 192.168.1.1
+    eth1:
+      dhcp4: no
+      addresses: [10.0.0.100/24]
+      routes:
+        - to: default
+          via: 10.0.0.1</code></pre>
+
+                <h3>Q: 重启后配置会丢失吗？</h3>
+                <div class="success-box">
+                    <strong>不会。</strong>Netplan 配置被存储在 <code>/etc/netplan/</code> 中，重启系统后会自动应用，配置是永久的。
+                </div>
+            </div>
+
+            <!-- 故障排查 -->
+            <div class="section">
+                <h2>🔍 故障排查</h2>
+
+                <h3>问题 1：配置应用后无法访问网络</h3>
+                <div class="warning-box">
+                    <strong>⚠️ 解决方案：</strong>
+                    <ol>
+                        <li>检查 IP 地址是否与网络段匹配</li>
+                        <li>检查网关地址是否正确</li>
+                        <li>检查是否有 IP 冲突：<code>ping &lt;your-ip&gt;</code></li>
+                        <li>尝试重启网络：<code>sudo netplan apply</code></li>
+                    </ol>
+                </div>
+
+                <h3>问题 2：DNS 无法解析</h3>
+                <pre><code># 检查 DNS 配置
+cat /etc/resolv.conf
+
+# 手动测试 DNS
+nslookup google.com 8.8.8.8
+dig @8.8.8.8 google.com</code></pre>
+
+                <h3>问题 3：配置文件出错</h3>
+                <pre><code># 验证 YAML 格式
+sudo netplan validate
+
+# 查看详细错误
+sudo netplan apply --debug
+
+# 查看 Netplan 状态
+sudo systemctl status systemd-networkd</code></pre>
+            </div>
+
+            <!-- 安全建议 -->
+            <div class="section">
+                <h2>🔐 安全建议</h2>
+                <ul>
+                    <li>使用可靠的 DNS 服务器（如 Google DNS 8.8.8.8、CloudFlare 1.1.1.1）</li>
+                    <li>配置文件权限应为 600：<code>sudo chmod 600 /etc/netplan/*.yaml</code></li>
+                    <li>在修改网络配置前备份原文件</li>
+                    <li>在远程服务器上修改网络配置时，确保有物理访问或控制台访问权限</li>
+                    <li>测试配置后再应用到生产环境</li>
+                </ul>
+            </div>
+
+            <!-- 参考资源 -->
+            <div class="section">
+                <h2>📚 参考资源</h2>
+                <ul>
+                    <li><a href="https://netplan.io/" target="_blank">Netplan 官方文档</a></li>
+                    <li><a href="https://man.ubuntu.com/man5/netplan.5.html" target="_blank">Ubuntu Netplan 手册</a></li>
+                    <li><a href="https://wiki.ubuntu.com/Netplan" target="_blank">Ubuntu Wiki - Netplan</a></li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>✨ Ubuntu 静态 IP 配置完全指南 | 最后更新：2024</p>
+            <p>提供自动化脚本 set-static-ip.sh 供快速配置使用</p>
+        </div>
+    </div>
+</body>
+</html>
