@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>在 SUSE 上安装拼音输入法</title>
+</head>
+<body>
+  <h1>在 SUSE 上安装拼音输入法</h1>
+  <p>以下步骤记录了在 SUSE Linux Enterprise Desktop 15 SP6、
+    GNOME 和 Wayland 环境下安装 IBus Intelligent Pinyin 的过程。</p>
+
+  <h2>1. 安装软件包</h2>
+  <p>打开终端，使用管理员权限安装：</p>
+  <pre><code>sudo zypper install ibus ibus-gtk ibus-gtk3 ibus-libpinyin</code></pre>
+  <p>其中 <code>ibus-libpinyin</code> 提供 Intelligent Pinyin 输入引擎，
+    <code>ibus-gtk</code> 和 <code>ibus-gtk3</code> 提供对应 GTK 版本的输入支持。</p>
+
+  <h2>2. 添加拼音输入源</h2>
+  <ol>
+    <li>打开 GNOME 的“设置” → “键盘” → “输入源”。</li>
+    <li>添加中文输入源，选择“Intelligent Pinyin”（智能拼音）。</li>
+    <li>保留需要的其他键盘布局；如未立即出现拼音，请注销后重新登录。</li>
+  </ol>
+  <p>本机已配置为 US 键盘和 Intelligent Pinyin。可以用以下命令查看当前输入源：</p>
+  <pre><code>gsettings get org.gnome.desktop.input-sources sources</code></pre>
+
+  <h2>3. 使用</h2>
+  <p>通常可以按 <kbd>Super</kbd> + <kbd>Space</kbd> 切换输入源，然后输入拼音。
+    如快捷键无效，可在 GNOME 键盘快捷键设置中查看或修改。</p>
+
+  <h2>本次安装的注意事项</h2>
+  <p>安装过程中，<code>ibus-gtk</code> 的安装后脚本报告 GTK2 输入模块
+    <code>im-ibus.so</code> 缺少符号
+    <code>ibus_input_context_set_post_process_key_event</code>。
+    软件包已安装，但 GTK2 输入支持需要另外检查；尚未实际验证中文输入。
+    如遇问题，请检查 IBus 及其库的版本和软件源是否一致。</p>
+  <p>配置输入源时，本机原有的 <code>cn+altgr-pinyin</code> 键盘布局被移除；
+    如仍需要，可在“输入源”设置中重新添加。</p>
+</body>
+</html>
