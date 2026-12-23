@@ -354,6 +354,19 @@ systemctl status myscript-home-server.service --no-pager
 docker compose ps
 curl -kfsS https://192.168.0.114/health</code></pre></div>
   <p><code>myscript-home-server.service</code> 安装后会在 Docker 启动后执行 <code>docker compose up -d knowledge-web</code>；Compose 的 <code>restart: unless-stopped</code> 在 Docker daemon 启动后负责容器故障恢复。当前 Docker 已启用、容器 restart policy 已验证；安装专用 unit 时系统要求 sudo 密码，尚需在本机运行上面的安装脚本并输入密码。需要停止服务时使用 <code>sudo systemctl stop myscript-home-server</code>；开机自启由 <code>systemctl enable</code> 控制。</p>
+  <h4>访问方法</h4>
+  <ol>
+    <li><strong>局域网打开知识库：</strong>同一家庭网络中的电脑或手机浏览器访问 <code>https://192.168.0.114/</code>。网页提示登录时，用户名为 <code>media</code>；Web 密码是项目目录下 <code>Common/Applications/home-server/.env</code> 中的 <code>WEB_PASSWORD</code>。</li>
+    <li><strong>查看图片/播放视频：</strong>打开 <code>https://192.168.0.114/media/</code>，用同一 Basic Auth 账号登录，点击图片或浏览器支持的媒体文件。MP4/H.264 兼容性通常较好；播放能力仍取决于客户端浏览器编解码器。</li>
+    <li><strong>上传/下载文件：</strong>在 FileZilla 或 WinSCP 选择 SFTP，主机 <code>192.168.0.114</code>、端口 <code>22</code>、用户名 <code>tester</code>，认证使用这台 Ubuntu 账户现有的 SSH 密码或私钥；远程路径进入 <code>/srv/myscript-media</code>。首次连接核对 SSH 主机密钥指纹。此账户不是隔离的 SFTP 专用用户，登录后也具有该系统账户已有的 SSH 权限。</li>
+    <li><strong>读取本机 Web 密码：</strong>在服务器终端执行下面命令，并只在可信客户端输入；不要把密码粘贴到公开 issue、聊天或 Git 文件中。</li>
+  </ol>
+  <div class="command"><pre><code>cd Common/Applications/home-server
+grep '^WEB_PASSWORD=' .env
+
+# 服务器端查看证书指纹，用于在可信渠道核对
+openssl x509 -in certs/server.crt -noout -fingerprint -sha256</code></pre></div>
+  <div class="warning"><strong>当前 TLS 信任状态：</strong>服务器证书是本地自签证书，所以浏览器会显示不受信任警告。LAN 测试可先在服务器读取 SHA-256 指纹并通过可信渠道核对；长期使用应换成受信任证书。不要在未核实证书的网络上输入 Basic Auth 密码。</div>
   <div class="notice"><strong>当前域名状态：</strong><code>www.bjmxai.com</code> 已配置为 Nginx server_name，并写入本机证书 SAN；但 2026-12-24 本机 DNS 查询未解析，因此现在还不能通过域名访问。当前自签证书会有浏览器信任警告，不是公网正式证书。</div>
   <ol>
     <li>在域名 DNS 管理处将 <code>www</code> 的 A 记录指向当前核实的公网 IPv4。先用 <code>curl -4 https://api.ipify.org</code> 查询出口，并与光猫 WAN 地址比较；若地址不一致，可能有 CGNAT 或上游 NAT，不能仅靠 DNS 解决。</li>
