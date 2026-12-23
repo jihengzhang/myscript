@@ -13,7 +13,7 @@
   <div class="layout">
     <aside class="sidebar" aria-label="页面导航">
       <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
-      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、Git、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
     </aside>
     <main>
       <div class="topbar">
@@ -28,7 +28,7 @@
         <div class="section-head"><h2><span class="section-no">11</span> VPN、代理与企业 CA</h2><span class="meta">区分 WinINet、WinHTTP、NSS 与系统 CA</span></div>
         <div class="grid-2">
           <div class="card">
-            <h3>GlobalProtect</h3>
+            <h3>11.01 GlobalProtect</h3>
             <p><a href="../Windows/Restart%20GlobalProtect.bat">Restart GlobalProtect.bat</a> 会自提升权限，刷新 DNS，重置 IP/Winsock，并重启 <code>PanGPS</code> 服务。</p>
             <div class="warning"><strong>影响范围：</strong>该脚本会修改系统网络栈并可能中断连接。执行前保存远程会话，完成后按提示重启。</div>
             <div class="command"><pre><code>sc query PanGPS
@@ -37,7 +37,7 @@ netsh int ip reset
 netsh winsock reset</code></pre></div>
           </div>
           <div class="card">
-            <h3>Windows 本地代理</h3>
+            <h3>11.02 Windows 本地代理</h3>
             <p><a href="../Windows/autoProxy.ps1">autoProxy.ps1</a> 管理 <code>127.0.0.1:17890</code> 的 WinINet 手动代理；<a href="../Windows/autoProxy.bat">autoProxy.bat</a> 提供包装入口。</p>
             <div class="command"><pre><code>.\Windows\autoProxy.ps1 -Status
 .\Windows\autoProxy.ps1 -Auto
@@ -47,7 +47,7 @@ netsh winhttp show proxy</code></pre></div>
             <p><code>-Auto</code> 检测本地端口，若不存在则关闭手动代理；PAC 不会被删除，WinHTTP 也不是同一配置。</p>
           </div>
         </div>
-        <h3>企业根 CA</h3>
+        <h3>11.03 企业根 CA</h3>
         <p><a href="../Common/Certificates/installCA/install-ca.sh">install-ca.sh</a> 支持 Ubuntu 与 SLES，安装系统 CA 并更新 Chromium NSS。Windows 导出入口是 <a href="../Common/Certificates/installCA/export-ca-windows.ps1">export-ca-windows.ps1</a>；完整流程见 <a href="../Common/Certificates/installCA/how%20to%20install%20CA%20in%20SUSE%20in%20VirtualBox.html">SUSE CA 指南</a>。</p>
         <div class="command"><pre><code># Windows：在目标目录中运行
 &amp; .\export-ca-windows.ps1

@@ -13,7 +13,7 @@
   <div class="layout">
     <aside class="sidebar" aria-label="页面导航">
       <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
-      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、Git、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
     </aside>
     <main>
       <div class="topbar">
@@ -28,7 +28,7 @@
         <div class="section-head"><h2><span class="section-no">12</span> Linux 输入法与桌面</h2><span class="meta">Fcitx、IBus、Dash to Dock</span></div>
         <div class="grid-2">
           <div class="card">
-            <h3>Ubuntu Sogou / Fcitx</h3>
+            <h3>12.01 Ubuntu Sogou / Fcitx</h3>
             <div class="command"><pre><code>bash Ubuntu/ubuntu_init.sh -sogou
 echo "$GTK_IM_MODULE $QT_IM_MODULE $XMODIFIERS"
 pgrep -a fcitx
@@ -36,7 +36,7 @@ fcitx-configtool</code></pre></div>
             <p>安装后通常需要注销或重启。<a href="../Ubuntu/config_sogou.sh">config_sogou.sh</a> 实际安装的是 SunPinyin/Fcitx，并设置用户级 systemd 自启；文件名中的 Sogou 与实际软件包目标不完全一致。</p>
           </div>
           <div class="card">
-            <h3>Dash to Dock</h3>
+            <h3>12.02 Dash to Dock</h3>
             <div class="command"><pre><code># 先确认扩展已安装并启用
 gnome-extensions list
 gsettings get org.gnome.shell.extensions.dash-to-dock dock-position
@@ -47,7 +47,7 @@ gsettings set org.gnome.shell.extensions.dash-to-dock dash-max-icon-size 40</cod
             <p>如果 schema 不存在，说明扩展未安装或版本不兼容；不要手工写一套 GNOME 配置覆盖正常扩展状态。</p>
           </div>
         </div>
-        <h3>桌面输入法故障顺序</h3>
+        <h3>12.03 桌面输入法故障顺序</h3>
         <ol>
           <li>输入框架进程存在：Fcitx / IBus。</li>
           <li>环境变量已注入当前图形会话。</li>

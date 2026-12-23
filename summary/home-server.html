@@ -13,7 +13,7 @@
   <div class="layout">
     <aside class="sidebar" aria-label="页面导航">
       <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
-      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、Git、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
     </aside>
     <main>
       <div class="topbar">
@@ -27,7 +27,7 @@
       <section id="home-server" class="section searchable">
   <div class="section-head"><h2><span class="section-no">20</span> 家庭服务器：个人知识库、Web 与文件服务</h2><span class="meta">HP Z8 G4 · Ubuntu Desktop</span></div>
   <div class="success"><strong>可以搭建。</strong>Ubuntu 桌面版同样能运行 Nginx、Samba 和 VPN，不需要重装 Server。建议先完成局域网服务，再增加私有 VPN；只有确实需要公开网站时才做公网端口映射。以下为部署操作指南，尚未在你的工作站或光猫上执行。</div>
-  <h3 id="home-topology">0. 当前家庭网络拓扑：先确认链路，再部署服务</h3>
+  <h3 id="home-topology">20.01 当前家庭网络拓扑：先确认链路，再部署服务</h3>
   <figure style="margin: 1rem 0;">
     <a href="home-network.svg"><img src="home-network.svg" alt="光猫 10.10.10.1/24 连接 TP-LINK 8850 WAN 10.10.10.194/24；8850 LAN 为 192.168.0.1/24。文件服务器 192.168.0.100 连接主路由，Ubuntu Z8 G4 192.168.0.114 通过 8818 扩展节点有线接入。" style="display: block; width: 100%; height: auto;"></a>
     <figcaption>点击可单独打开矢量图。图按用户提供的管理页截图整理，不代表已登录设备或验证连通性；此页、SVG 和全站搜索索引包含家庭网络地址，公开发布前须一并脱敏或限制访问，不附带设备序列号及原始管理页截图。</figcaption>
@@ -74,7 +74,7 @@ ping -c 4 192.168.0.1
 ping -c 4 192.168.0.100
 ip neigh show 192.168.0.100</code></pre></div>
   <p>正常情况下，工作站默认路由应指向 <code>192.168.0.1</code>，地址应为 <code>192.168.0.114/24</code>；不一致时先查 DHCP、手工配置或 VPN 路由，不直接修改。即使两台主机都显示 <code>192.168.0.x</code>，仍需检查 VLAN / 访客隔离和共享服务；邻居表与 ping 不能代替文件共享协议测试。本阶段不改变光猫桥接、DHCP、端口映射或防火墙，也不公开内部截图。</p>
-  <h3>1. 先确认“固定 IP”到底是哪一种</h3>
+  <h3>20.02 先确认“固定 IP”到底是哪一种</h3>
   <table>
     <thead><tr><th>地址类型</th><th>判断方法</th><th>能否从互联网访问</th></tr></thead>
     <tbody>
@@ -94,7 +94,7 @@ curl -4 https://api.ipify.org
 echo</code></pre></div>
   <p>这里 <code>10.10.10.194</code> 是你家光猫分配给下级路由器的私有 WAN 地址，不能单凭它判断运营商存在 CGNAT；应以光猫 WAN 的 <code>124.126.174.135</code> 与外部出口核对。普通交换机只转发局域网帧，不能代替路由器做公网 NAT。继续检查 NAT、DHCP 预留、端口映射和 IPv6 防火墙；若没有管理权限，联系运营商确认公网地址及开放端口。不要直接改桥接模式：它可能影响拨号、IPTV、电话和现有上网。</p>
 
-  <h3>2. 推荐架构与准备事项</h3>
+  <h3>20.03 推荐架构与准备事项</h3>
   <div class="grid-3">
     <div class="card"><h4>家庭局域网</h4><p>电脑/手机 → 8850 / 8818 家庭网络。Z8 G4（192.168.0.114）用 Nginx 提供知识页；AIOC（192.168.0.100）用现有或待配置的共享服务提供文件，两者独立运行。</p></div>
     <div class="card"><h4>外出访问（推荐）</h4><p>你的远端设备 → 私有 VPN → 对应服务器。优先让两台服务器各自接入 VPN，只授权自己的设备；无需向公网开放 SMB 或 SSH。第三方 VPN 控制平面需要评估隐私、账户和服务依赖。</p></div>
@@ -112,9 +112,9 @@ lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS
 systemctl --failed
 sudo apt update
 sudo apt install nginx ufw rsync apache2-utils</code></pre></div>
-  <p>上面的准备命令和第 3–5、8 节的 Web 部署命令在 Z8 G4 上执行，普通账户具备 sudo 权限；第 6 节针对 AIOC，第 7、9、10 节按主机分别操作。系统升级、重启、磁盘挂载应安排维护窗口；本指南不会自动格式化磁盘。</p>
+  <p>上面的准备命令和第 20.04–20.06、20.09 节的 Web 部署命令在 Z8 G4 上执行，普通账户具备 sudo 权限；第 20.07 节针对 AIOC，第 20.08、20.10、20.11 节按主机分别操作。系统升级、重启、磁盘挂载应安排维护窗口；本指南不会自动格式化磁盘。</p>
 
-  <h3>3. 准备网站发布目录：不要直接暴露 Git 仓库</h3>
+  <h3>20.04 准备网站发布目录：不要直接暴露 Git 仓库</h3>
   <div class="danger"><strong>发布前审查：</strong>仓库可能含订阅 Token、公司地址、日志、企业证书或个人信息。不要将整个仓库、家目录、<code>.git</code>、密钥和 Samba 数据目录设置为 Web 根目录。即使仅通过 VPN，也应只复制审核过的资料；公开网站需要额外脱敏。</div>
   <div class="command"><pre><code># 在仓库根目录执行；先确认 pwd 输出正确
 pwd
@@ -130,7 +130,7 @@ sudo install -m 0644 Ubuntu/ubuntu_init.sh /srv/www/knowledge/Ubuntu/ubuntu_init
 # 按需对其他审核后的文件重复；不要批量发布未审查的证书、日志和配置</code></pre></div>
   <p>本地完整仓库的链接都应可用；发布站点可以有意省略敏感文件，但需移除/标注对应下载链接。更新时重复 rsync，不使用 <code>--delete</code>，避免误删独立发布的资源。Nginx 用户仅需读取网站文件，不应有写权限。</p>
 
-  <h3>4. Nginx：先实现内网网页服务</h3>
+  <h3>20.05 Nginx：先实现内网网页服务</h3>
   <p>确认没有其他服务占用 80 端口，再用 <code>sudoedit /etc/nginx/sites-available/knowledge</code> 写入：</p>
   <div class="command"><pre><code>server {
     listen 80;
@@ -166,7 +166,7 @@ curl -I -H 'Host: kb.home.arpa' http://127.0.0.1/summary/</code></pre></div>
   <p>符号链接已存在时不应强制覆盖，先核对目标。默认站点不存在则跳过 unlink。内网客户端可先访问 <code>http://192.168.0.114/summary/</code>（仅当这是该端口唯一/默认站点）；更稳定的方法是在家庭 DNS 或客户端 hosts 中配置 <code>192.168.0.114 kb.home.arpa</code>。home.arpa 仅用于家庭内部，不可用来申请公共 TLS 证书。</p>
   <p>HTTP 仅用于初始可信内网测试，不能用于跨公网传输账户密码。测试私有 VPN HTTPS 或公网 HTTPS 前，先完成下面的防火墙规则。</p>
 
-  <h3>5. 防火墙：只开放需要的访问路径</h3>
+  <h3>20.06 防火墙：只开放需要的访问路径</h3>
   <div class="warning"><strong>先确保不会断开管理连接。</strong>启用 UFW 前通过本机控制台操作，并给当前实际管理来源建立允许规则；如果原本有 UFW/其他防火墙策略，先审查，不要重置。</div>
   <div class="command"><pre><code>sudo ufw status verbose
 # Z8 G4：按已确认的 8850 LAN 网段允许内网 Web
@@ -178,7 +178,7 @@ sudo ufw enable
 sudo ufw status numbered</code></pre></div>
   <p>不要在路由器映射 <code>445/139</code>（SMB）、<code>3389</code>（RDP）或管理后台端口。关闭不需要的 UPnP 自动端口映射；Docker 端口发布可能绕过部分 UFW 规则，后续引入容器时要单独检查实际暴露面。</p>
 
-  <h3>6. AIOC 文件服务器：192.168.0.100 + 4 TB USB 硬盘盒</h3>
+  <h3>20.07 AIOC 文件服务器：192.168.0.100 + 4 TB USB 硬盘盒</h3>
   <p>优先检查 AIOC 的现有共享，不因部署网站而重建或迁移数据。先确认操作系统、当前共享名、访问账户和硬盘挂载位置；若不是 Ubuntu，使用该系统支持的共享管理方式，不能执行下面的 apt / systemctl 命令。<code>personal</code> 是拟新建的共享名，并非截图已证实存在的共享。</p>
   <div class="warning"><strong>以下仅适用于确认运行 Ubuntu、决定新建 Samba 共享的 AIOC。</strong>4 TB 硬盘盒是主数据存储，不是另一台独立服务器，也不自动构成备份。<code>/srv/files/personal</code> 是规划路径：先用 lsblk / findmnt 核对它实际位于目标 USB 数据盘，按 UUID 配置持久挂载，并处理数据盘缺失时共享停止的问题；不要格式化已有数据或在未挂载时把文件写到系统盘。</div>
   <div class="command"><pre><code># 在 AIOC 本机先做只读检查
@@ -216,7 +216,7 @@ server min protocol = SMB2
 sudo systemctl enable --now smbd
 sudo systemctl restart smbd
 sudo smbstatus</code></pre></div>
-  <p>在 AIOC 按第 5 节的管理连接保护原则审查防火墙；下级路由器 LAN 已确认为 /24，但仍需核对 AIOC 自身地址配置。启用前先放行当前实际管理来源，不要重置已有策略。</p>
+  <p>在 AIOC 按第 20.06 节的管理连接保护原则审查防火墙；下级路由器 LAN 已确认为 /24，但仍需核对 AIOC 自身地址配置。启用前先放行当前实际管理来源，不要重置已有策略。</p>
   <div class="command"><pre><code># 仅 AIOC；不在 Z8 G4 开放 SMB
 sudo ufw status verbose
 sudo ufw allow from 192.168.0.0/24 to any port 445 proto tcp
@@ -226,7 +226,7 @@ sudo ufw status numbered</code></pre></div>
   <p>若按本节新建了 personal 共享，Windows 文件管理器输入 <code>\\192.168.0.100\personal</code>，用 kbfiles 的 Samba 密码登录；Linux 文件管理器用 <code>smb://192.168.0.100/personal</code>。现有共享请替换成其真实名称。明确 IP 访问只需 TCP 445，不必额外开放旧 NetBIOS 发现端口。通过 VPN 时使用 <strong>AIOC 自身的 VPN 地址</strong>，而不是 Z8 G4 的地址或公网地址。</p>
   <p>Samba 是文件管理器共享，不是浏览器文件下载网站。如以后需要浏览器上传/分享，可另行部署 Nextcloud 等有认证和权限管理的应用，并保持私有文件不落入 Nginx 静态目录；本方案不使用开放目录列表代替文件权限控制。</p>
 
-  <h3>7. 外出访问：优先私有 VPN（Tailscale 示例）</h3>
+  <h3>20.08 外出访问：优先私有 VPN（Tailscale 示例）</h3>
   <p>Tailscale 基于 WireGuard，能处理很多 CGNAT 场景，直连失败时可能中继；速度受家宽上行与中继路径影响。按 <a href="https://tailscale.com/download/linux">官方 Linux 安装说明</a>添加适配 Ubuntu 的软件源和签名密钥后安装；先阅读安装步骤，不把未知脚本直接管道交给 root。</p>
   <div class="command"><pre><code># Z8 G4：完成官方软件源配置后
 sudo apt update
@@ -249,11 +249,11 @@ tailscale serve status
 # sudo tailscale serve reset</code></pre></div>
   <p>使用 Serve 输出的 <code>https://机器名.tailnet名.ts.net/summary/</code>，只有被允许的 tailnet 客户端可访问。<strong>不要启用 Funnel</strong>，它是公网发布而非私有访问。Serve 的 HTTPS 证书名可能进入公开证书透明度日志，不要用敏感信息命名机器。详见 <a href="https://tailscale.com/kb/1242/tailscale-serve">Serve 文档</a>。</p>
 
-  <h3>8. 可选：固定公网 IP + 域名 + HTTPS 网站</h3>
+  <h3>20.09 可选：固定公网 IP + 域名 + HTTPS 网站</h3>
   <ol>
     <li>确认是公网地址、运营商允许入站服务，了解当地/运营商关于自建网站、备案及家宽服务的要求；不要假定固定 IP 就允许商业或公开托管。</li>
     <li>注册域名，A 记录指向公网 IPv4。只有 IPv6 路由、防火墙、证书与访问都通过测试时才添加 AAAA，错误 AAAA 会造成部分客户端连接失败。</li>
-    <li>按第 0 节的两级映射计划，光猫将 TCP 80/443 映射到已预留的 <code>10.10.10.194</code>，8850 再映射到已预留的 <code>192.168.0.114</code> 的同端口；不能在光猫直接填写下级工作站。先验证实际 NAT / 转发策略；公网只开 Web 端口，不给 AIOC 映射 SMB。</li>
+    <li>按第 20.01 节的两级映射计划，光猫将 TCP 80/443 映射到已预留的 <code>10.10.10.194</code>，8850 再映射到已预留的 <code>192.168.0.114</code> 的同端口；不能在光猫直接填写下级工作站。先验证实际 NAT / 转发策略；公网只开 Web 端口，不给 AIOC 映射 SMB。</li>
     <li>先发布脱敏后的站点，将 Nginx server_name 改为实际域名；检查 UFW 后允许 TCP 80/443。公共站与私人知识库最好使用独立域名/站点与目录。</li>
     <li>用 Certbot 配置 TLS，确认访问会跳转 HTTPS；知识库若含私人内容，在首次公网开放前先配置认证。</li>
   </ol>
@@ -278,7 +278,7 @@ systemctl list-timers --all | grep -i certbot</code></pre></div>
   <p>80 可用于 ACME HTTP-01 验证与 HTTPS 重定向；若运营商封锁 80，可研究受支持的 DNS-01 插件，但 DNS API 凭据应保存在 root 专用位置。公网 HTTP 可能在证书配置前可达，<strong>此时只做验证，不输入密码</strong>；TLS 完成前不要上传私人资料。反复确认端口、默认站点和重定向，避免另一个 Nginx server 绕过认证。</p>
   <p>Basic Auth 是简单单用户方案，公网仍有扫描和暴力破解风险；保持强密码、及时更新、最少暴露，必要时改为成熟的身份网关/SSO。私人文件仍只走 VPN/SMB，不因网站开放而开放文件服务。</p>
 
-  <h3>9. 测试：不要用家里的网络代替公网验证</h3>
+  <h3>20.10 测试：不要用家里的网络代替公网验证</h3>
   <table>
     <thead><tr><th>测试位置</th><th>检查</th><th>成功标准</th></tr></thead>
     <tbody>
@@ -305,7 +305,7 @@ sudo journalctl -u smbd -u tailscaled --since "-30 min" --no-pager
 findmnt -T /srv/files/personal
 sudo ufw status verbose</code></pre></div>
 
-  <h3>10. 备份、更新与恢复</h3>
+  <h3>20.11 备份、更新与恢复</h3>
   <ul>
     <li>Git 管理 Z8 G4 上的知识页源码，但 Git 不是 AIOC 私人文件的完整备份。两台主机的数据与服务配置分别备份；RAID/镜像也不替代备份。</li>
     <li>AIOC 的 4 TB USB 盘若承载原始文件，就是主数据盘；在同一盘上另建目录不算独立备份。可让 Z8 G4 网站另备一份到 AIOC，但 AIOC 的文件仍需另一块离线盘或异地副本。</li>
@@ -326,7 +326,7 @@ sudo restic -r /media/backup/knowledge-restic snapshots
 sudo restic -r /media/backup/knowledge-restic check
 sudo restic -r /media/backup/knowledge-restic restore latest \
   --target /srv/restore-test</code></pre></div>
-  <p><code>/media/backup</code> 是备份盘挂载点示例，不是已知的 AIOC 4 TB 数据盘挂载路径。上述命令只备份 Z8 G4，不会自动备份 AIOC。若 AIOC 为 Ubuntu 且使用第 6 节路径，可在 AIOC 上独立安装 Restic，核实另一块备份盘挂载后，用不同仓库备份文件与 Samba 配置：</p>
+  <p><code>/media/backup</code> 是备份盘挂载点示例，不是已知的 AIOC 4 TB 数据盘挂载路径。上述命令只备份 Z8 G4，不会自动备份 AIOC。若 AIOC 为 Ubuntu 且使用第 20.07 节路径，可在 AIOC 上独立安装 Restic，核实另一块备份盘挂载后，用不同仓库备份文件与 Samba 配置：</p>
   <div class="command"><pre><code># 仅 Ubuntu AIOC：确认 /media/backup 是独立且已挂载的备份介质后执行
 sudo apt install restic
 findmnt /media/backup

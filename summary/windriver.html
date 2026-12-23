@@ -13,7 +13,7 @@
   <div class="layout">
     <aside class="sidebar" aria-label="页面导航">
       <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
-      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、Git、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
     </aside>
     <main>
       <div class="topbar">
@@ -31,7 +31,7 @@
         </div>
         <div class="grid-2">
           <div class="card">
-            <h3>运行目标端</h3>
+            <h3>08.01 运行目标端</h3>
             <div class="command"><pre><code>cat /etc/os-release
 uname -a
 cat /proc/cmdline
@@ -41,7 +41,7 @@ cat /sys/class/net/*/address 2>/dev/null
 dmesg | tail -n 100</code></pre></div>
           </div>
           <div class="card">
-            <h3>构建主机</h3>
+            <h3>08.02 构建主机</h3>
             <div class="command"><pre><code>source setup.sh
 env | grep -E 'BB|MACHINE|DISTRO'
 bitbake-layers show-layers
@@ -49,7 +49,7 @@ bitbake -e | grep -E '^(MACHINE|DISTRO|TMPDIR)='
 bitbake &lt;image-or-package&gt;</code></pre></div>
           </div>
         </div>
-        <h3>嵌入式启动诊断重点</h3>
+        <h3>08.03 嵌入式启动诊断重点</h3>
         <ul>
           <li>串口是第一调试面：保留启动日志、SPL/U-Boot/UEFI 输出和 kernel cmdline。</li>
           <li>确认 <code>MACHINE</code>、设备树（DTB）、U-Boot/UEFI 配置、内核配方属于同一 BSP。</li>

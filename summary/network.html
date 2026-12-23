@@ -13,7 +13,7 @@
   <div class="layout">
     <aside class="sidebar" aria-label="页面导航">
       <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
-      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、Git、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
     </aside>
     <main>
       <div class="topbar">
@@ -37,7 +37,7 @@
         </ol>
         <div class="grid-3">
           <div class="card">
-            <h3>Linux</h3>
+            <h3>09.01 Linux</h3>
             <div class="command"><pre><code>ip -br link
 ip addr
 ip route
@@ -48,7 +48,7 @@ ss -tunap
 sudo journalctl -k -b --no-pager</code></pre></div>
           </div>
           <div class="card">
-            <h3>Windows</h3>
+            <h3>09.02 Windows</h3>
             <div class="command"><pre><code>ipconfig /all
 Get-NetIPConfiguration
 route print
@@ -58,14 +58,14 @@ Test-NetConnection example.com -Port 443
 netsh winhttp show proxy</code></pre></div>
           </div>
           <div class="card">
-            <h3>链路持续监控</h3>
+            <h3>09.03 链路持续监控</h3>
             <div class="command"><pre><code>.\Windows\internetMonitoring.ps1 -Start
 .\Windows\internetMonitoring.ps1 -Status
 .\Windows\internetMonitoring.ps1 -Stop</code></pre></div>
             <p>每 20 秒记录 Ping 和约 1 MB 下载测速结果到 CSV。公网测速资源变化时应替换为组织认可的探测地址。</p>
           </div>
         </div>
-        <h3>静态 IP：正确顺序</h3>
+        <h3>09.04 静态 IP：正确顺序</h3>
         <ul>
           <li>先确认 DHCP 当前值、网卡名、预留地址、子网、网关、DNS 和 DNS search domain。</li>
           <li>先备份到专用目录，再生成候选配置；远程机器保留控制台、out-of-band、定时回滚。</li>
