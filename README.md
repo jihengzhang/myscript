@@ -7,7 +7,17 @@
 - [`Windows/`](./Windows/) - PowerShell/batch networking, locale, VPN, monitoring, and profiles
 - [`Hardware/`](./Hardware/) - BIOS/UEFI, HP tools, USB, camera, and touch-device material
 - [`Common/`](./Common/) - Git, certificate, cross-platform networking, and application tooling
-- [`summary/`](./summary/) - searchable single-file knowledge page
+- [`summary/index.html`](./summary/index.html) - multi-page knowledge base with full-site search
+
+Each chapter has its own HTML page. Shared styles, browser code, and the offline
+full-text index are in `summary/styles.css`, `summary/app.js`, and
+`summary/search-index.js`. When changing chapter content, update its matching
+record in the search index so homepage search remains consistent.
+
+See the [home server guide](./summary/home-server.html) for Ubuntu/Nginx,
+authenticated Samba sharing, private VPN access, optional public HTTPS, and
+backup/restore steps. Publish only reviewed material; do not expose the entire
+Git repository or private file storage as the web root.
 
 The paths in this repository are relative. Keep the directory structure together when copying the repository or deploying the HTML page to another machine.
 

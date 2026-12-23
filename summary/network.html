@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="系统工程师个人知识库：系统、网络、脚本与家庭服务器。">
+  <title>09 网络故障排查</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="search-index.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body id="top" data-page="chapter">
+  <div class="layout">
+    <aside class="sidebar" aria-label="页面导航">
+      <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+    </aside>
+    <main>
+      <div class="topbar">
+        <div class="search-shell">
+          <input id="search" class="search" type="search" placeholder="搜索本页正文、命令、脚本" aria-label="搜索本页" autocomplete="off">
+          <span class="search-key">Ctrl K</span>
+        </div>
+        <div id="resultCount" aria-live="polite"></div>
+      </div>
+      <div id="noResults" class="no-results"><h2>未找到相关内容</h2><p>尝试更简短的关键词；可到<a href="index.html">首页全站搜索</a>。</p></div>
+      <section id="network" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">09</span> 网络故障排查</h2><span class="meta">物理层 → 链路 → IP → 路由 → DNS → 代理/端口</span></div>
+        <ol>
+          <li><strong>物理/链路：</strong><code>ip -br link</code>、网线、Wi-Fi 射频、驱动、USB 枚举。</li>
+          <li><strong>地址：</strong><code>ip addr</code>、DHCP 租约、子网是否正确、是否冲突。</li>
+          <li><strong>网关：</strong><code>ip route</code>、<code>ping 网关</code>。</li>
+          <li><strong>公网可达：</strong><code>ping 1.1.1.1</code>；ICMP 被禁时改用 <code>curl -I</code>。</li>
+          <li><strong>DNS：</strong><code>resolvectl</code>/<code>cat /etc/resolv.conf</code>、<code>dig 域名</code>。</li>
+          <li><strong>TCP：</strong><code>ss -tn</code>、<code>nc -vz host port</code>、防火墙。</li>
+          <li><strong>代理/VPN：</strong>检查 WinINet、WinHTTP、环境变量与企业代理端点，不要只看单一层。</li>
+        </ol>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Linux</h3>
+            <div class="command"><pre><code>ip -br link
+ip addr
+ip route
+ping -c 3 网关
+ping -c 3 1.1.1.1
+dig +short example.com
+ss -tunap
+sudo journalctl -k -b --no-pager</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>Windows</h3>
+            <div class="command"><pre><code>ipconfig /all
+Get-NetIPConfiguration
+route print
+Test-NetConnection 1.1.1.1
+Resolve-DnsName example.com
+Test-NetConnection example.com -Port 443
+netsh winhttp show proxy</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>链路持续监控</h3>
+            <div class="command"><pre><code>.\Windows\internetMonitoring.ps1 -Start
+.\Windows\internetMonitoring.ps1 -Status
+.\Windows\internetMonitoring.ps1 -Stop</code></pre></div>
+            <p>每 20 秒记录 Ping 和约 1 MB 下载测速结果到 CSV。公网测速资源变化时应替换为组织认可的探测地址。</p>
+          </div>
+        </div>
+        <h3>静态 IP：正确顺序</h3>
+        <ul>
+          <li>先确认 DHCP 当前值、网卡名、预留地址、子网、网关、DNS 和 DNS search domain。</li>
+          <li>先备份到专用目录，再生成候选配置；远程机器保留控制台、out-of-band、定时回滚。</li>
+          <li>Ubuntu 优先确认 Netplan 实际 renderer；SLES 使用 wicked/YaST；不要跨系统套用配置。</li>
+          <li>应用后分别验证 IP、路由、网关、DNS 与实际业务端口。</li>
+        </ul>
+        <p><a href="../Common/Networking/static_ip/README.md">静态 IP 当前说明</a> 是唯一应优先采用的仓库入口；目录内其他文件多是已停止的历史记录。</p>
+</section>
+      <footer class="meta" style="padding:2rem 0 0"><a href="index.html">返回知识库首页</a> · 多页静态网站 · 保留目录结构即可离线查看或部署。</footer>
+    </main>
+  </div>
+  <a class="back-top" href="#top" aria-label="返回顶部">↑</a>
+</body>
+</html>

@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="系统工程师个人知识库：系统、网络、脚本与家庭服务器。">
+  <title>20 家庭服务器：个人知识库、Web 与文件服务</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="search-index.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body id="top" data-page="chapter">
+  <div class="layout">
+    <aside class="sidebar" aria-label="页面导航">
+      <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+    </aside>
+    <main>
+      <div class="topbar">
+        <div class="search-shell">
+          <input id="search" class="search" type="search" placeholder="搜索本页正文、命令、脚本" aria-label="搜索本页" autocomplete="off">
+          <span class="search-key">Ctrl K</span>
+        </div>
+        <div id="resultCount" aria-live="polite"></div>
+      </div>
+      <div id="noResults" class="no-results"><h2>未找到相关内容</h2><p>尝试更简短的关键词；可到<a href="index.html">首页全站搜索</a>。</p></div>
+      <section id="home-server" class="section searchable">
+  <div class="section-head"><h2><span class="section-no">20</span> 家庭服务器：个人知识库、Web 与文件服务</h2><span class="meta">HP Z8 G4 · Ubuntu Desktop</span></div>
+  <div class="success"><strong>可以搭建。</strong>Ubuntu 桌面版同样能运行 Nginx、Samba 和 VPN，不需要重装 Server。建议先完成局域网服务，再增加私有 VPN；只有确实需要公开网站时才做公网端口映射。以下为部署操作指南，尚未在你的工作站或光猫上执行。</div>
+  <h3>1. 先确认“固定 IP”到底是哪一种</h3>
+  <table>
+    <thead><tr><th>地址类型</th><th>判断方法</th><th>能否从互联网访问</th></tr></thead>
+    <tbody>
+      <tr><td>工作站固定内网地址</td><td>例如 192.168.1.50；由路由器 DHCP 预留或本机配置。</td><td>不能直接访问；需要公网入口或 VPN。</td></tr>
+      <tr><td>固定公网 IPv4</td><td>运营商明确分配，路由器 WAN IPv4 与外部查询结果一致，且入站端口允许。</td><td>具备条件后可以端口映射；固定不代表所有端口都开放。</td></tr>
+      <tr><td>CGNAT / 双重 NAT</td><td>WAN 是 100.64.0.0/10，或 10/8、172.16/12、192.168/16；或光猫与下级路由器都做 NAT。</td><td>CGNAT 通常不能自行映射公网 IPv4；双重 NAT 需处理两层转发。也可用支持 NAT 穿透/中继的私有 VPN。</td></tr>
+      <tr><td>公网 IPv6</td><td>工作站有全球单播地址，运营商提供 IPv6，路由器防火墙允许对应入站。</td><td>可直接路由但仍需防火墙；远端也要有 IPv6。前缀可能变化，固定 IPv4 不等于固定 IPv6。</td></tr>
+    </tbody>
+  </table>
+  <div class="command"><pre><code># Ubuntu：只读检查
+ip -br addr
+ip route
+ip -6 route
+
+# 可选：向外部服务查询公网 IPv4（会向该服务发起请求）
+curl -4 https://api.ipify.org
+echo</code></pre></div>
+  <p>在光猫/路由器管理页查看 WAN、NAT、DHCP、端口映射和 IPv6 防火墙。普通交换机只转发局域网帧，不能代替路由器做公网 NAT。光猫可能同时承担路由功能；若没有管理权限，联系运营商确认公网地址及开放端口。不要直接改桥接模式：它可能影响拨号、IPTV、电话和现有上网。</p>
+
+  <h3>2. 推荐架构与准备事项</h3>
+  <div class="grid-3">
+    <div class="card"><h4>家庭局域网</h4><p>电脑/手机 → 家庭路由器 → HP Z8 G4。Nginx 提供知识页，Samba 提供文件共享；工作站优先使用有线网络。</p></div>
+    <div class="card"><h4>外出访问（推荐）</h4><p>你的远端设备 → 私有 VPN → 工作站。只授权自己的设备；无需向公网开放 SMB 或 SSH。第三方 VPN 控制平面需要评估隐私、账户和服务依赖。</p></div>
+    <div class="card"><h4>公网网站（可选）</h4><p>浏览器 → 域名/公网 IP → 路由器 443 → Nginx HTTPS。公开知识页与私人文件必须分离；私人页面需要身份认证。</p></div>
+  </div>
+  <ul>
+    <li>示例地址 <code>192.168.1.50</code> 与网段 <code>192.168.1.0/24</code> 必须替换成你家的实际值；不要套用公司网络参数。</li>
+    <li>在路由器按工作站网卡 MAC 做 DHCP 地址预留，通常比修改桌面 NetworkManager 更容易回退；先确认地址不与其他设备冲突。</li>
+    <li>系统盘与数据盘分开规划，但不必立即重分区；检查磁盘健康、容量、散热和耗电。Z8 G4 的功耗可能高于小型 NAS，建议 UPS 与定期备份。</li>
+    <li>关闭自动休眠，通过 GNOME 电源设置保持通电可访问；锁屏可保留。更改后先重启验证服务自动启动，再考虑 BIOS 来电恢复选项。</li>
+  </ul>
+  <div class="command"><pre><code>cat /etc/os-release
+df -h
+lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS
+systemctl --failed
+sudo apt update
+sudo apt install nginx samba ufw rsync apache2-utils</code></pre></div>
+  <p>以下命令在工作站上执行，普通账户具备 sudo 权限。系统升级、重启、磁盘挂载应安排维护窗口；本指南不会自动格式化磁盘。</p>
+
+  <h3>3. 准备网站发布目录：不要直接暴露 Git 仓库</h3>
+  <div class="danger"><strong>发布前审查：</strong>仓库可能含订阅 Token、公司地址、日志、企业证书或个人信息。不要将整个仓库、家目录、<code>.git</code>、密钥和 Samba 数据目录设置为 Web 根目录。即使仅通过 VPN，也应只复制审核过的资料；公开网站需要额外脱敏。</div>
+  <div class="command"><pre><code># 在仓库根目录执行；先确认 pwd 输出正确
+pwd
+sudo install -d -m 0755 /srv/www/knowledge
+
+# summary 下是多页 HTML、CSS、JS；先审核正文中的内部地址等信息
+sudo rsync -av --chmod=D755,F644 summary/ /srv/www/knowledge/summary/</code></pre></div>
+  <p>访问入口为 <code>/summary/</code>。页面中的脚本链接使用 <code>../Ubuntu/…</code> 等路径，因此审核后的脚本也要发布到同级目录，不能仅复制 HTML 后期待脚本链接自动可用。缺少的资源会返回 404，而不是在服务器上执行。</p>
+  <div class="command"><pre><code># 示例：仅发布一份已审核的脚本，保留目录层级
+sudo install -d -m 0755 /srv/www/knowledge/Ubuntu
+sudo install -m 0644 Ubuntu/ubuntu_init.sh /srv/www/knowledge/Ubuntu/ubuntu_init.sh
+
+# 按需对其他审核后的文件重复；不要批量发布未审查的证书、日志和配置</code></pre></div>
+  <p>本地完整仓库的链接都应可用；发布站点可以有意省略敏感文件，但需移除/标注对应下载链接。更新时重复 rsync，不使用 <code>--delete</code>，避免误删独立发布的资源。Nginx 用户仅需读取网站文件，不应有写权限。</p>
+
+  <h3>4. Nginx：先实现内网网页服务</h3>
+  <p>确认没有其他服务占用 80 端口，再用 <code>sudoedit /etc/nginx/sites-available/knowledge</code> 写入：</p>
+  <div class="command"><pre><code>server {
+    listen 80;
+    listen [::]:80;
+    server_name kb.home.arpa;
+    root /srv/www/knowledge;
+    index index.html;
+    autoindex off;
+
+    location = / {
+        return 302 /summary/;
+    }
+    location / {
+        try_files $uri $uri/ =404;
+    }
+    location ~ /\. {
+        deny all;
+    }
+    add_header X-Content-Type-Options nosniff always;
+}</code></pre></div>
+  <div class="command"><pre><code>sudo ss -ltnp | grep ':80 '
+sudo ln -s /etc/nginx/sites-available/knowledge /etc/nginx/sites-enabled/knowledge
+
+# 仅在确认 default 是默认站点的符号链接且不承载已有服务后执行
+ls -l /etc/nginx/sites-enabled/default
+sudo unlink /etc/nginx/sites-enabled/default
+
+sudo nginx -t
+# 只有 nginx -t 成功后才继续
+sudo systemctl enable --now nginx
+sudo systemctl reload nginx
+curl -I -H 'Host: kb.home.arpa' http://127.0.0.1/summary/</code></pre></div>
+  <p>符号链接已存在时不应强制覆盖，先核对目标。默认站点不存在则跳过 unlink。内网客户端可先访问 <code>http://192.168.1.50/summary/</code>（仅当这是该端口唯一/默认站点）；更稳定的方法是在家庭 DNS 或客户端 hosts 中配置 <code>192.168.1.50 kb.home.arpa</code>。home.arpa 仅用于家庭内部，不可用来申请公共 TLS 证书。</p>
+  <p>HTTP 仅用于初始可信内网测试，不能用于跨公网传输账户密码。测试私有 VPN HTTPS 或公网 HTTPS 前，先完成下面的防火墙规则。</p>
+
+  <h3>5. 防火墙：只开放需要的访问路径</h3>
+  <div class="warning"><strong>先确保不会断开管理连接。</strong>启用 UFW 前通过本机控制台操作，并给当前实际管理来源建立允许规则；如果原本有 UFW/其他防火墙策略，先审查，不要重置。</div>
+  <div class="command"><pre><code>sudo ufw status verbose
+# 示例：仅给家庭网段允许 Web 和 SMB
+sudo ufw allow from 192.168.1.0/24 to any port 80 proto tcp
+sudo ufw allow from 192.168.1.0/24 to any port 445 proto tcp
+
+# 如已安装 SSH 且确实需要内网管理
+sudo ufw allow from 192.168.1.0/24 to any port 22 proto tcp
+sudo ufw enable
+sudo ufw status numbered</code></pre></div>
+  <p>不要在路由器映射 <code>445/139</code>（SMB）、<code>3389</code>（RDP）或管理后台端口。关闭不需要的 UPnP 自动端口映射；Docker 端口发布可能绕过部分 UFW 规则，后续引入容器时要单独检查实际暴露面。</p>
+
+  <h3>6. 文件服务器：Samba，内网或 VPN 访问</h3>
+  <p>这里创建专用文件账户，禁止匿名访问；与 Nginx Web 根目录隔离。示例将文件放在现有文件系统的 <code>/srv/files/personal</code>；若使用独立数据盘，先正确挂载并确保重启后挂载有效。</p>
+  <div class="command"><pre><code>sudo adduser --disabled-password --gecos "" kbfiles
+sudo install -d -o kbfiles -g kbfiles -m 0700 /srv/files/personal
+sudo smbpasswd -a kbfiles
+
+sudo cp -a /etc/samba/smb.conf /etc/samba/smb.conf.before-knowledge
+sudoedit /etc/samba/smb.conf</code></pre></div>
+  <p>备份文件已存在时先改用新的备份名，不要覆盖。检查现有 <code>[global]</code> 设置，在同一节中增加/调整最低协议版本，不重复创建 global 节；再追加 personal 共享：</p>
+  <div class="command"><pre><code># 放入现有 [global] 节
+server min protocol = SMB2
+
+# 作为独立节追加
+[personal]
+    path = /srv/files/personal
+    browseable = yes
+    read only = no
+    guest ok = no
+    valid users = kbfiles
+    create mask = 0600
+    directory mask = 0700</code></pre></div>
+  <div class="command"><pre><code>sudo testparm -s
+# 只有 testparm 成功后继续
+sudo systemctl enable --now smbd
+sudo systemctl restart smbd
+sudo smbstatus</code></pre></div>
+  <p>Windows 文件管理器输入 <code>\\192.168.1.50\personal</code>，用 kbfiles 的 Samba 密码登录；Linux 文件管理器用 <code>smb://192.168.1.50/personal</code>。明确 IP 访问只需 TCP 445，不必额外开放旧 NetBIOS 发现端口。通过 VPN 时使用工作站的 VPN 地址，而不是在公网尝试 SMB。</p>
+  <p>Samba 是文件管理器共享，不是浏览器文件下载网站。如以后需要浏览器上传/分享，可另行部署 Nextcloud 等有认证和权限管理的应用，并保持私有文件不落入 Nginx 静态目录；本方案不使用开放目录列表代替文件权限控制。</p>
+
+  <h3>7. 外出访问：优先私有 VPN（Tailscale 示例）</h3>
+  <p>Tailscale 基于 WireGuard，能处理很多 CGNAT 场景，直连失败时可能中继；速度受家宽上行与中继路径影响。按 <a href="https://tailscale.com/download/linux">官方 Linux 安装说明</a>添加适配 Ubuntu 的软件源和签名密钥后安装；先阅读安装步骤，不把未知脚本直接管道交给 root。</p>
+  <div class="command"><pre><code># 完成官方软件源配置后
+sudo apt update
+sudo apt install tailscale
+sudo systemctl enable --now tailscaled
+sudo tailscale up
+tailscale status
+tailscale ip -4
+
+# 允许通过 VPN 接口访问 SMB；同时在 tailnet 访问策略中限制为自己的设备
+sudo ufw allow in on tailscale0 to any port 445 proto tcp</code></pre></div>
+  <p>在自己的电脑/手机安装客户端并登录同一受控 tailnet，为账户启用 MFA、按官方文档配置访问策略。默认策略可能较宽松，不能把“连上 VPN”等同于最小权限；先限制自己的用户/设备可访问工作站的 443 与 445，再测试。</p>
+  <p>知识网站可通过 Tailscale Serve 提供 tailnet 内的 HTTPS。先在控制台按提示启用所需 DNS/HTTPS 功能，并确认 Nginx localhost 请求返回的是知识站而非另一个默认站点：</p>
+  <div class="command"><pre><code>curl -I http://127.0.0.1/summary/
+sudo tailscale serve --bg http://127.0.0.1:80
+tailscale serve status
+
+# 需要撤回此入口时
+# sudo tailscale serve reset</code></pre></div>
+  <p>使用 Serve 输出的 <code>https://机器名.tailnet名.ts.net/summary/</code>，只有被允许的 tailnet 客户端可访问。<strong>不要启用 Funnel</strong>，它是公网发布而非私有访问。Serve 的 HTTPS 证书名可能进入公开证书透明度日志，不要用敏感信息命名机器。详见 <a href="https://tailscale.com/kb/1242/tailscale-serve">Serve 文档</a>。</p>
+
+  <h3>8. 可选：固定公网 IP + 域名 + HTTPS 网站</h3>
+  <ol>
+    <li>确认是公网地址、运营商允许入站服务，了解当地/运营商关于自建网站、备案及家宽服务的要求；不要假定固定 IP 就允许商业或公开托管。</li>
+    <li>注册域名，A 记录指向公网 IPv4。只有 IPv6 路由、防火墙、证书与访问都通过测试时才添加 AAAA，错误 AAAA 会造成部分客户端连接失败。</li>
+    <li>路由器将 TCP 80/443 映射到工作站预留地址；双重 NAT 时两层都要处理，CGNAT 下先与运营商协商或继续用 VPN。公网只开 Web 端口。</li>
+    <li>先发布脱敏后的站点，将 Nginx server_name 改为实际域名；检查 UFW 后允许 TCP 80/443。公共站与私人知识库最好使用独立域名/站点与目录。</li>
+    <li>用 Certbot 配置 TLS，确认访问会跳转 HTTPS；知识库若含私人内容，在首次公网开放前先配置认证。</li>
+  </ol>
+  <div class="command"><pre><code># 先创建密码文件（交互输入，不把密码写进命令历史）
+sudo htpasswd -c /etc/nginx/knowledge.htpasswd kbreader
+sudo chown root:www-data /etc/nginx/knowledge.htpasswd
+sudo chmod 0640 /etc/nginx/knowledge.htpasswd
+
+# 把下列两行加入 knowledge 站点的 location / 内，保护所有静态资源
+auth_basic "Private knowledge base";
+auth_basic_user_file /etc/nginx/knowledge.htpasswd;</code></pre></div>
+  <p>密码文件已存在时添加用户不要用 <code>-c</code>，它会覆盖已有账户。下面的 kb.example.com 是占位符，必须替换为自己控制的域名；先确保 DNS 和入站 80 可达。不要在 HTTP 上登录 Basic Auth。</p>
+  <div class="command"><pre><code>sudo nginx -t
+# 通过后 reload
+sudo systemctl reload nginx
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo apt install certbot python3-certbot-nginx
+sudo certbot --nginx -d kb.example.com --redirect
+sudo certbot renew --dry-run
+systemctl list-timers --all | grep -i certbot</code></pre></div>
+  <p>80 可用于 ACME HTTP-01 验证与 HTTPS 重定向；若运营商封锁 80，可研究受支持的 DNS-01 插件，但 DNS API 凭据应保存在 root 专用位置。公网 HTTP 可能在证书配置前可达，<strong>此时只做验证，不输入密码</strong>；TLS 完成前不要上传私人资料。反复确认端口、默认站点和重定向，避免另一个 Nginx server 绕过认证。</p>
+  <p>Basic Auth 是简单单用户方案，公网仍有扫描和暴力破解风险；保持强密码、及时更新、最少暴露，必要时改为成熟的身份网关/SSO。私人文件仍只走 VPN/SMB，不因网站开放而开放文件服务。</p>
+
+  <h3>9. 测试：不要用家里的网络代替公网验证</h3>
+  <table>
+    <thead><tr><th>测试位置</th><th>检查</th><th>成功标准</th></tr></thead>
+    <tbody>
+      <tr><td>工作站本机</td><td>nginx -t、curl localhost、testparm、systemctl</td><td>配置无错误，网页返回预期内容，服务运行。</td></tr>
+      <tr><td>家庭另一台设备</td><td>内网网页、Samba 登录、读写测试文件</td><td>正确用户可访问；匿名用户被拒绝。</td></tr>
+      <tr><td>手机蜂窝网络 + VPN</td><td>私有 HTTPS、VPN 地址的 SMB（客户端支持时）</td><td>自己的设备可访问；未授权用户/设备不可访问。</td></tr>
+      <tr><td>手机蜂窝网络、关闭 VPN</td><td>可选公网域名 HTTPS；检查 445/3389 无公网服务</td><td>证书有效、HTTP 跳转 HTTPS；私人 Web 未登录不能访问资源。</td></tr>
+      <tr><td>工作站重启后</td><td>网站、文件挂载、Nginx/Samba/VPN、休眠策略</td><td>无需桌面手动启动，服务仍可用。</td></tr>
+    </tbody>
+  </table>
+  <p>内网访问公网域名失败但蜂窝网络正常，可能是路由器不支持 NAT loopback；用 split DNS 将内网域名解析到工作站 LAN IP。公网失败时按 DNS → WAN/CGNAT → 映射 → 防火墙 → 监听 → TLS 顺序排查。</p>
+  <div class="command"><pre><code>systemctl status nginx smbd tailscaled --no-pager
+sudo ss -ltnp
+sudo journalctl -u nginx -u smbd -u tailscaled --since "-30 min" --no-pager
+sudo tail -n 50 /var/log/nginx/error.log
+sudo ufw status verbose</code></pre></div>
+
+  <h3>10. 备份、更新与恢复</h3>
+  <ul>
+    <li>Git 管理知识页源码，但 Git 不是私人文件的完整备份。文件数据与服务配置要单独备份；RAID/镜像也不替代备份。</li>
+    <li>遵循 3-2-1：至少三份数据、两类介质、一份离线/异地；备份加密，恢复密码不要只保存在服务器上。</li>
+    <li>定期更新 Ubuntu、Nginx、Samba、VPN；重启前确认可回到本机控制台。每次更改配置先备份，再 nginx -t/testparm。</li>
+    <li>从离线备份恢复一个测试文件，核对内容与权限；模拟恢复网站与配置，记录停机窗口和回滚步骤。</li>
+  </ul>
+  <div class="command"><pre><code>sudo apt install restic
+
+# /media/backup 必须是真实、已挂载的外接备份盘；不能误写到系统盘
+findmnt /media/backup
+# 仅在确认挂载成功、容量足够后继续，交互输入并妥善保存加密密码
+sudo restic -r /media/backup/knowledge-restic init
+sudo restic -r /media/backup/knowledge-restic backup \
+  /srv/www/knowledge /srv/files/personal /etc/nginx /etc/samba
+sudo restic -r /media/backup/knowledge-restic snapshots
+sudo restic -r /media/backup/knowledge-restic check
+sudo restic -r /media/backup/knowledge-restic restore latest \
+  --target /srv/restore-test</code></pre></div>
+  <p>备份仓库已存在时不重复 init。恢复先写独立测试目录，不直接覆盖运行中的服务；备份还需涵盖实际应用数据库、必要的账号/权限信息及 Samba 凭据恢复流程。计划任务使用受保护的密码文件，并确保备份盘未挂载时任务失败，不静默写入根分区。</p>
+  <div class="notice"><strong>第一阶段完成标准：</strong>内网知识库和受认证文件共享正常、全机重启后正常、备份已恢复验证。第二阶段才接入私有 VPN；公网发布属于第三阶段，可不启用。</div>
+</section>
+      <footer class="meta" style="padding:2rem 0 0"><a href="index.html">返回知识库首页</a> · 多页静态网站 · 保留目录结构即可离线查看或部署。</footer>
+    </main>
+  </div>
+  <a class="back-top" href="#top" aria-label="返回顶部">↑</a>
+</body>
+</html>

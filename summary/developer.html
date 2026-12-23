@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="系统工程师个人知识库：系统、网络、脚本与家庭服务器。">
+  <title>15 开发环境与终端</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="search-index.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body id="top" data-page="chapter">
+  <div class="layout">
+    <aside class="sidebar" aria-label="页面导航">
+      <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+    </aside>
+    <main>
+      <div class="topbar">
+        <div class="search-shell">
+          <input id="search" class="search" type="search" placeholder="搜索本页正文、命令、脚本" aria-label="搜索本页" autocomplete="off">
+          <span class="search-key">Ctrl K</span>
+        </div>
+        <div id="resultCount" aria-live="polite"></div>
+      </div>
+      <div id="noResults" class="no-results"><h2>未找到相关内容</h2><p>尝试更简短的关键词；可到<a href="index.html">首页全站搜索</a>。</p></div>
+      <section id="developer" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">15</span> 开发环境与终端</h2><span class="meta">Conda、ESP-IDF、PowerShell、Git</span></div>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Conda</h3>
+            <p><a href="../Windows/profile.ps1">profile.ps1</a> 初始化 Windows 的 Miniconda PowerShell；<code>ubuntu_init.sh -conda</code> 安装 Linux 版本。</p>
+            <div class="command"><pre><code>conda create -n myenv python=3.11
+conda activate myenv
+conda config --show-sources</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>ESP-IDF</h3>
+            <p><a href="../Windows/Microsoft.PowerShell_profile.ps1">PowerShell profile</a> 定义 <code>set_idf</code>；仓库 <a href="../Ubuntu/.bashrc">.bashrc</a> 提供 Linux 同名 alias。</p>
+            <div class="command"><pre><code>set_idf
+idf.py --version
+idf.py build
+idf.py flash monitor</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>Git 代理</h3>
+            <div class="command"><pre><code>git config --global --get-regexp '^http.*proxy'
+git config --global http.proxy http://127.0.0.1:7897
+git config --global --unset http.proxy
+git config --global --unset https.proxy</code></pre></div>
+          </div>
+        </div>
+        <p>仓库 PowerShell profile 路径与用户目录、ESP-IDF 版本硬编码；迁移到其他机器时先编辑路径并验证版本，不应直接覆盖现有 PowerShell profile。</p>
+</section>
+      <footer class="meta" style="padding:2rem 0 0"><a href="index.html">返回知识库首页</a> · 多页静态网站 · 保留目录结构即可离线查看或部署。</footer>
+    </main>
+  </div>
+  <a class="back-top" href="#top" aria-label="返回顶部">↑</a>
+</body>
+</html>

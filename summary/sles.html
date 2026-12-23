@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="系统工程师个人知识库：系统、网络、脚本与家庭服务器。">
+  <title>07 SLES / SUSE 配置</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="search-index.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body id="top" data-page="chapter">
+  <div class="layout">
+    <aside class="sidebar" aria-label="页面导航">
+      <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+    </aside>
+    <main>
+      <div class="topbar">
+        <div class="search-shell">
+          <input id="search" class="search" type="search" placeholder="搜索本页正文、命令、脚本" aria-label="搜索本页" autocomplete="off">
+          <span class="search-key">Ctrl K</span>
+        </div>
+        <div id="resultCount" aria-live="polite"></div>
+      </div>
+      <div id="noResults" class="no-results"><h2>未找到相关内容</h2><p>尝试更简短的关键词；可到<a href="index.html">首页全站搜索</a>。</p></div>
+      <section id="sles" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">07</span> SLES / SUSE 配置</h2><span class="meta">SLED 15 SP6 / zypper / wicked</span></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>识别与软件包</h3>
+            <div class="command"><pre><code>cat /etc/os-release
+uname -r
+rpm -qa --last | head
+sudo zypper refresh
+sudo zypper install --no-recommends 包名</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>确认网络管理器</h3>
+            <div class="command"><pre><code>systemctl is-active wicked
+systemctl is-active NetworkManager
+ip -br link
+ip route</code></pre></div>
+          </div>
+        </div>
+        <h3>静态 IP</h3>
+        <p>SLES 15 SP6 通常使用 wicked；不要直接复制 Ubuntu Netplan YAML。通过 YaST 的 Network Settings 修改静态 IP、网关和 DNS，并确保有物理控制台或带外访问。</p>
+        <div class="command"><pre><code>sudo yast2 lan
+sudo wicked ifstatus all
+sudo journalctl -u wicked -b --no-pager</code></pre></div>
+        <h3>IBus Intelligent Pinyin</h3>
+        <div class="command"><pre><code>sudo zypper install ibus ibus-gtk ibus-gtk3 ibus-libpinyin
+gsettings get org.gnome.desktop.input-sources sources</code></pre></div>
+        <p>GNOME“设置 → 键盘 → 输入源”添加 Intelligent Pinyin，使用 <kbd>Super</kbd> + <kbd>Space</kbd> 切换；未生效时注销重新登录。仓库记录了 GTK2 <code>im-ibus.so</code> 符号缺失的旧现象，应检查 IBus 库与软件源是否一致，不要立即强制覆盖系统库。</p>
+        <p>原始步骤：<a href="../SLES/how%20to%20install%20pinyin%20in%20SUSE.html">在 SUSE 上安装拼音输入法</a>。</p>
+</section>
+      <footer class="meta" style="padding:2rem 0 0"><a href="index.html">返回知识库首页</a> · 多页静态网站 · 保留目录结构即可离线查看或部署。</footer>
+    </main>
+  </div>
+  <a class="back-top" href="#top" aria-label="返回顶部">↑</a>
+</body>
+</html>

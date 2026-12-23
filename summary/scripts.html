@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="系统工程师个人知识库：系统、网络、脚本与家庭服务器。">
+  <title>18 执行脚本索引</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="search-index.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body id="top" data-page="chapter">
+  <div class="layout">
+    <aside class="sidebar" aria-label="页面导航">
+      <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+    </aside>
+    <main>
+      <div class="topbar">
+        <div class="search-shell">
+          <input id="search" class="search" type="search" placeholder="搜索本页正文、命令、脚本" aria-label="搜索本页" autocomplete="off">
+          <span class="search-key">Ctrl K</span>
+        </div>
+        <div id="resultCount" aria-live="polite"></div>
+      </div>
+      <div id="noResults" class="no-results"><h2>未找到相关内容</h2><p>尝试更简短的关键词；可到<a href="index.html">首页全站搜索</a>。</p></div>
+      <section id="scripts" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">18</span> 执行脚本索引</h2><span class="meta">点击文件，浏览器按类型打开或下载</span></div>
+        <table>
+          <thead><tr><th>脚本</th><th>平台 / 用途</th><th>执行提示</th></tr></thead>
+          <tbody>
+            <tr><td><a href="../Ubuntu/ubuntu_init.sh">ubuntu_init.sh</a></td><td>Ubuntu 初始化</td><td><code>bash Ubuntu/ubuntu_init.sh -h</code>；逐项执行。</td></tr>
+            <tr><td><a href="../Ubuntu/Install-remote.sh">Install-remote.sh</a></td><td>Ubuntu SSH/XRDP/VNC</td><td><code>sudo bash Ubuntu/Install-remote.sh --xrdp</code>。</td></tr>
+            <tr><td><a href="../Ubuntu/config_sogou.sh">config_sogou.sh</a></td><td>Ubuntu Fcitx/SunPinyin</td><td>文件名与实现目标不完全一致；注销后生效。</td></tr>
+            <tr><td><a href="../Ubuntu/wifi-driver/wifi-driver-packages.sh">wifi-driver-packages.sh</a></td><td>Ubuntu Wi-Fi 离线包诊断</td><td>只读，必须以独立 <code>bash</code> 运行。</td></tr>
+            <tr><td><a href="../Hardware/enable-usb-wakeup.sh">enable-usb-wakeup.sh</a></td><td>Linux USB 唤醒</td><td>临时设置，重启后失效。</td></tr>
+            <tr><td><a href="../Common/Git/git_init.sh">git_init.sh</a></td><td>Git 初始化和 GitHub push</td><td>检查远程仓库为空及用户身份。</td></tr>
+            <tr><td><a href="../Hardware/HP/install-all.sh">HP/install-all.sh</a></td><td>HP UEFI BIOS 工具</td><td>高风险，需 root、兼容型号、维护窗口。</td></tr>
+            <tr><td><a href="../Common/Certificates/installCA/install-ca.sh">installCA/install-ca.sh</a></td><td>Ubuntu/SLES 企业 CA</td><td>普通用户运行；先核对指纹。</td></tr>
+            <tr><td><a href="../Common/Certificates/installCA/export-ca-windows.ps1">installCA/export-ca-windows.ps1</a></td><td>Windows 导出公开根证书</td><td>在空目录执行，不导出私钥。</td></tr>
+            <tr><td><a href="../Windows/autoProxy.ps1">autoProxy.ps1</a></td><td>Windows WinINet 代理</td><td><code>-Status/-Auto/-Clear</code>。</td></tr>
+            <tr><td><a href="../Windows/Restart%20GlobalProtect.bat">Restart GlobalProtect.bat</a></td><td>Windows VPN 网络栈重置</td><td>自提升；可能短时中断网络。</td></tr>
+            <tr><td><a href="../Windows/correct_language_issue.ps1">correct_language_issue.ps1</a></td><td>Windows 中文 locale</td><td>管理员执行并重启。</td></tr>
+            <tr><td><a href="../Windows/internetMonitoring.ps1">internetMonitoring.ps1</a></td><td>Windows 网络连续监控</td><td><code>-Start/-Status/-Stop</code>。</td></tr>
+            <tr><td><a href="../Windows/test_ping.ps1">test_ping.ps1</a></td><td>Ping 逻辑测试</td><td>生成 <code>test_log.csv</code>。</td></tr>
+            <tr><td><a href="../Windows/test_speed.ps1">test_speed.ps1</a></td><td>简易下载测速</td><td>仅粗略测量，公网目标可变。</td></tr>
+            <tr><td><a href="../Common/Applications/xiaozhi/deploy_simple_server.sh">xiaozhi/deploy_simple_server.sh</a></td><td>小智 Docker 文件准备</td><td>下载约 890 MB 模型。</td></tr>
+            <tr><td><a href="../Common/Applications/xiaozhi/fix_docker.sh">xiaozhi/fix_docker.sh</a></td><td>Docker context/credential 修复</td><td>会备份 <code>~/.docker/config.json</code>。</td></tr>
+            <tr><td><a href="../Common/Applications/xiaozhi/test_websocket.py">xiaozhi/test_websocket.py</a></td><td>小智 WebSocket 测试</td><td>先修改固定 IP。</td></tr>
+            <tr><td><a href="../Hardware/IRD_Touch_Function_Stress_Test.py">IRD_Touch_Function_Stress_Test.py</a></td><td>RealSense + Touch 测试</td><td>确认 Python 依赖和 event 设备。</td></tr>
+            <tr><td><a href="../Common/Networking/static_ip/set-static-ip.sh">set_static_ip/set-static-ip.sh</a></td><td><strong>已停用</strong>的旧网络脚本</td><td class="danger">不要执行；仅用于历史追溯。</td></tr>
+          </tbody>
+        </table>
+</section>
+      <footer class="meta" style="padding:2rem 0 0"><a href="index.html">返回知识库首页</a> · 多页静态网站 · 保留目录结构即可离线查看或部署。</footer>
+    </main>
+  </div>
+  <a class="back-top" href="#top" aria-label="返回顶部">↑</a>
+</body>
+</html>

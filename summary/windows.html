@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="系统工程师个人知识库：系统、网络、脚本与家庭服务器。">
+  <title>13 Windows、Office 与中文环境</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="search-index.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body id="top" data-page="chapter">
+  <div class="layout">
+    <aside class="sidebar" aria-label="页面导航">
+      <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+    </aside>
+    <main>
+      <div class="topbar">
+        <div class="search-shell">
+          <input id="search" class="search" type="search" placeholder="搜索本页正文、命令、脚本" aria-label="搜索本页" autocomplete="off">
+          <span class="search-key">Ctrl K</span>
+        </div>
+        <div id="resultCount" aria-live="polite"></div>
+      </div>
+      <div id="noResults" class="no-results"><h2>未找到相关内容</h2><p>尝试更简短的关键词；可到<a href="index.html">首页全站搜索</a>。</p></div>
+      <section id="windows" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">13</span> Windows、Office 与中文环境</h2><span class="meta">使用组织授权的正规激活方式</span></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>中文乱码修复</h3>
+            <p><a href="../Windows/correct_language_issue.ps1">correct_language_issue.ps1</a> 将系统 locale、区域和 UI override 设置为 <code>zh-CN</code>，GeoID 设为中国；必须以管理员运行并重启。</p>
+            <div class="command"><pre><code># 管理员 PowerShell
+.\Windows\correct_language_issue.ps1
+Get-WinSystemLocale
+Get-Culture</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>系统完整性</h3>
+            <div class="command"><pre><code># 管理员 PowerShell
+dism /online /cleanup-image /scanhealth
+dism /online /cleanup-image /restorehealth
+sfc /scannow
+Get-WinEvent -FilterHashtable @{
+  LogName='System'; Level=1,2; StartTime=(Get-Date).AddHours(-2)
+} -MaxEvents 50</code></pre></div>
+          </div>
+        </div>
+        <h3>Windows 正版激活状态检查</h3>
+        <div class="command"><pre><code># 只读状态
+slmgr /dli
+slmgr /dlv
+slmgr /xpr
+
+# 已连接组织激活服务且已配置许可时
+slmgr /ato</code></pre></div>
+        <h3>Microsoft Office 正版激活状态检查</h3>
+        <div class="command"><pre><code># 先进入 Microsoft Office 根目录（示例路径随 Click-to-Run 版本变化）
+cscript ospp.vbs /dstatus
+cscript ospp.vbs /act</code></pre></div>
+        <div class="notice">
+          <strong>合规边界：</strong>许可证、KMS 主机、MAK、Microsoft 365 登录和企业订阅必须来自组织 IT。不要在知识库中保存产品密钥、租户凭据或绕过正版验证的命令；激活失败时收集 <code>/dstatus</code>、系统时间、网络和许可通道信息后联系 IT。
+        </div>
+</section>
+      <footer class="meta" style="padding:2rem 0 0"><a href="index.html">返回知识库首页</a> · 多页静态网站 · 保留目录结构即可离线查看或部署。</footer>
+    </main>
+  </div>
+  <a class="back-top" href="#top" aria-label="返回顶部">↑</a>
+</body>
+</html>

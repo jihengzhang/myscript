@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="系统工程师个人知识库：系统、网络、脚本与家庭服务器。">
+  <title>06 Ubuntu 初始化与配置</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="search-index.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body id="top" data-page="chapter">
+  <div class="layout">
+    <aside class="sidebar" aria-label="页面导航">
+      <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+    </aside>
+    <main>
+      <div class="topbar">
+        <div class="search-shell">
+          <input id="search" class="search" type="search" placeholder="搜索本页正文、命令、脚本" aria-label="搜索本页" autocomplete="off">
+          <span class="search-key">Ctrl K</span>
+        </div>
+        <div id="resultCount" aria-live="polite"></div>
+      </div>
+      <div id="noResults" class="no-results"><h2>未找到相关内容</h2><p>尝试更简短的关键词；可到<a href="index.html">首页全站搜索</a>。</p></div>
+      <section id="ubuntu" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">06</span> Ubuntu 初始化与配置</h2><span class="meta">x86_64 / ARM64</span></div>
+        <p><a href="../Ubuntu/ubuntu_init.sh">ubuntu_init.sh</a> 自动检测 CPU 架构、设备类型、GPU、系统版本和内存，支持 x86_64、ARM64（包括 Jetson）。</p>
+        <div class="command"><pre><code>bash Ubuntu/ubuntu_init.sh -h
+bash Ubuntu/ubuntu_init.sh -hwinfo
+
+# 建议逐项执行，观察每一步结果
+bash Ubuntu/ubuntu_init.sh -ssh
+bash Ubuntu/ubuntu_init.sh -code
+bash Ubuntu/ubuntu_init.sh -remote
+bash Ubuntu/ubuntu_init.sh -sogou
+bash Ubuntu/ubuntu_init.sh -git
+bash Ubuntu/ubuntu_init.sh -conda
+bash Ubuntu/ubuntu_init.sh -fuse2</code></pre></div>
+        <table>
+          <thead><tr><th>选项</th><th>功能</th><th>注意事项</th></tr></thead>
+          <tbody>
+            <tr><td><code>-ssh</code></td><td>OpenSSH、服务与 22 端口</td><td>仅开放实际需要的来源和端口。</td></tr>
+            <tr><td><code>-remote</code></td><td>XRDP、3389 端口</td><td>先使用内网/VPN；不要直接暴露公网。</td></tr>
+            <tr><td><code>-sogou</code></td><td>Sogou + Fcitx</td><td>自动抓取下载地址，可用 <code>SOGOU_DEB_URL</code> 指定可信 URL。</td></tr>
+            <tr><td><code>-clash</code></td><td>Clash Verge</td><td>按架构选择 deb/AppImage；只使用组织允许的订阅配置。</td></tr>
+            <tr><td><code>-edge/-chrome</code></td><td>浏览器</td><td>ARM64 无官方 Chrome 时脚本改装 Chromium；Edge ARM64 需检查仓库可用性。</td></tr>
+            <tr><td><code>-conda</code></td><td>Miniconda</td><td>自动选 x86_64/aarch64；配置 conda-forge。</td></tr>
+            <tr><td><code>-ip</code></td><td>内置静态 IP</td><td>包含机器特定地址；<strong>不要盲目执行</strong>。优先阅读并核对当前网络文档。</td></tr>
+          </tbody>
+        </table>
+        <h3>Ubuntu 包/仓库冲突</h3>
+        <div class="command"><pre><code>apt-cache policy
+sudo apt update
+sudo apt --fix-broken install
+dpkg --audit
+
+# 仅当确认 VS Code 仓库 Signed-By 冲突时
+sudo rm -f /etc/apt/sources.list.d/vscode.list \
+  /etc/apt/sources.list.d/vscode.sources \
+  /usr/share/keyrings/microsoft.gpg
+sudo apt update</code></pre></div>
+        <div class="notice"><strong>脚本执行方式：</strong>仓库中的很多脚本使用 Bash 功能，不要用 <code>sh</code> 执行。普通 Ubuntu 初始化脚本直接 <code>bash Ubuntu/ubuntu_init.sh ...</code>；修改完成后查看输出和退出码。</div>
+</section>
+      <footer class="meta" style="padding:2rem 0 0"><a href="index.html">返回知识库首页</a> · 多页静态网站 · 保留目录结构即可离线查看或部署。</footer>
+    </main>
+  </div>
+  <a class="back-top" href="#top" aria-label="返回顶部">↑</a>
+</body>
+</html>
