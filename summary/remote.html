@@ -35,20 +35,90 @@ sudo bash Ubuntu/Install-remote.sh --ssh
 sudo bash Ubuntu/Install-remote.sh --xrdp --vnc</code></pre></div>
           </div>
           <div class="card">
-            <h3>Git SSH</h3>
-            <div class="command"><pre><code>ssh-keygen -t ed25519 -C "you@example.com"
-chmod 700 ~/.ssh
-chmod 600 ~/.ssh/id_ed25519
-chmod 644 ~/.ssh/id_ed25519.pub
-ssh -T git@github.com
+            <h3>Git 与 SSH</h3>
+            <p>首次配置身份、密钥和仓库，或查阅常用命令，请看下方 <a href="#git-init">Git 初始化与日常操作</a>。</p>
+            <div class="command"><pre><code>ssh -T git@github.com
 ssh -vT git@github.com</code></pre></div>
           </div>
         </div>
         <div class="warning"><strong>XRDP 3389、VNC 5900+、SSH 22 不应直接开放到互联网。</strong>优先使用企业 VPN、堡垒机、IP allowlist、密钥认证和 MFA。VNC 协议未必加密，需通过 SSH 隧道或受信网络。</div>
-        <p>Git 初始化脚本 <a href="../Common/Git/git_init.sh">git_init.sh</a> 可初始化、提交并推送到 GitHub：</p>
-        <div class="command"><pre><code>bash Common/Git/git_init.sh https://github.com/user/repo.git "Initial commit"
-# 或先配置 SSH
-bash Common/Git/git_init.sh git@github.com:user/repo.git</code></pre></div>
+        <h3 id="git-init">Git 初始化与日常操作</h3>
+        <p>Git 保存本地项目的版本历史；GitHub 等远程服务用于协作和备份。<strong>本地提交不会自动上传</strong>，推送前先核对文件、提交内容和远程地址。下面的用户名、邮箱、路径和仓库地址均为示例，使用前替换。</p>
+        <h4>1. 初始化 Git 用户名和邮箱</h4>
+        <p>首次使用时设置提交作者的用户名和邮箱；邮箱可以使用 GitHub 设置中的已验证邮箱或 GitHub 提供的隐私邮箱。这是提交记录中的作者信息，<strong>不是 GitHub 登录名或密码</strong>，不会自动完成远程认证。</p>
+        <div class="command"><pre><code>git --version
+git config --global --get user.name
+git config --global --get user.email</code></pre></div>
+        <p>仅在需要设置或更改全局身份时，替换示例后执行：</p>
+        <div class="command"><pre><code>git config --global user.name "Your Name"
+git config --global user.email "you@example.com"</code></pre></div>
+        <p><code>--global</code> 影响当前用户的所有仓库。若工作项目需要不同身份，在该仓库目录下单独设置；仓库级设置优先于全局设置：</p>
+        <div class="command"><pre><code>git config --local user.name "Work Name"
+git config --local user.email "work@example.com"
+
+# 查看当前仓库实际生效的值及其配置文件来源
+git config --show-origin --get user.name
+git config --show-origin --get user.email</code></pre></div>
+        <p><code>--get</code> 未输出可能表示该级别未设置；<code>--local</code> 必须在仓库中执行。修改身份只影响之后的提交，不会自动修改已有提交记录。</p>
+        <h4>2. 新项目初始化，或克隆已有仓库</h4>
+        <p><strong>新项目：</strong>先进入项目目录，确认不是已有仓库或其他仓库的子目录。<code>git rev-parse --show-toplevel</code> 如果显示路径，说明当前目录位于已有工作区；如果报“not a git repository”，才考虑在正确目录初始化。初始化不会替代备份。</p>
+        <div class="command"><pre><code>cd /path/to/project
+git rev-parse --show-toplevel</code></pre></div>
+        <p>确认需要在当前目录新建仓库后执行（<code>-b</code> 需要 Git 2.28 或更新版本）：</p>
+        <div class="command"><pre><code>git init -b main
+git status</code></pre></div>
+        <p><strong>远程已有项目：</strong>通常使用 <code>git clone</code>，不要另行初始化一个不相关的本地历史。下面将在当前目录创建 <code>REPO</code> 子目录；目标目录需不存在或为空。</p>
+        <div class="command"><pre><code>git clone git@github.com:OWNER/REPO.git
+cd REPO
+git status
+git remote -v</code></pre></div>
+        <h4>3. 首次提交与推送新仓库</h4>
+        <p>先检查 <code>git status</code> 和 <code>git diff</code>，配置合适的 <code>.gitignore</code>，不要提交密码、令牌、私钥或私人文件。忽略规则不会自动移除已经被 Git 跟踪的文件。下面的 <code>README.md</code> 应替换为实际需要提交的文件；按需逐项暂存。</p>
+        <div class="command"><pre><code>git status
+git diff</code></pre></div>
+        <p>确认文件和路径后暂存，再检查提交内容：</p>
+        <div class="command"><pre><code>git add -- README.md
+git status
+git diff --cached</code></pre></div>
+        <p>确认暂存内容无误后提交：</p>
+        <div class="command"><pre><code>git commit -m "Initial commit"</code></pre></div>
+        <p>先在 GitHub 创建<strong>空的</strong>远程仓库，并确认当前账户有写权限。已克隆的项目通常已有 <code>origin</code>，不要重复添加或覆盖；远程已有提交时应先查看历史并按团队流程处理，不要强制推送。</p>
+       <div class="command"><pre><code>git remote -v
+git branch --show-current</code></pre></div>
+       <p>仅在尚无 <code>origin</code> 且确认地址正确时添加：</p>
+       <div class="command"><pre><code>git remote add origin git@github.com:OWNER/REPO.git
+git remote -v</code></pre></div>
+       <p>仅当当前分支为 <code>main</code>、已提交且远程为空时推送：</p>
+       <div class="command"><pre><code>git push -u origin main</code></pre></div>
+        <h4>4. GitHub SSH 身份验证</h4>
+        <p>先检查 <code>~/.ssh</code> 是否已有可用密钥；不要覆盖现有私钥。需要新建时执行以下命令，按提示选择<strong>不与已有文件冲突</strong>的路径，并建议设置口令。以下示例适用于 Linux 终端或 Windows Git Bash。</p>
+        <div class="command"><pre><code>ls -la ~/.ssh</code></pre></div>
+        <p>目录不存在可能表示尚未创建过密钥。确认后生成：</p>
+        <div class="command"><pre><code>ssh-keygen -t ed25519 -C "you@example.com"</code></pre></div>
+        <p>以下为默认路径示例，仅分享 <code>.pub</code> 公钥，绝不分享私钥：</p>
+        <div class="command"><pre><code>cat ~/.ssh/id_ed25519.pub</code></pre></div>
+        <p>将生成的公钥添加到 GitHub 的 Settings → SSH and GPG keys；如果选择了其他文件名，应查看该路径的 <code>.pub</code> 文件，并按需配置 SSH 使用对应私钥。首次连接前核对 <a href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints">GitHub 官方主机指纹</a>。成功认证时 GitHub 可能说明不提供 shell 并返回退出码 1，这是其测试命令的正常行为。HTTPS 也可用于远程访问，应使用服务商支持的安全凭据管理方式，不要把令牌写进 URL。</p>
+        <h4>5. 常用命令速查</h4>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>命令</th><th>作用与条件</th></tr></thead>
+            <tbody>
+              <tr><td><code>git status -sb</code></td><td>查看状态和当前分支。</td></tr>
+              <tr><td><code>git diff</code> / <code>git diff --cached</code></td><td>分别查看未暂存 / 已暂存的修改。</td></tr>
+              <tr><td><code>git log --oneline --graph --decorate -10</code></td><td>查看最近提交。</td></tr>
+              <tr><td><code>git branch -vv</code> / <code>git remote -v</code></td><td>查看本地分支及上游 / 远程地址。</td></tr>
+              <tr><td><code>git fetch origin</code></td><td>获取远程更新，不合并到当前分支。</td></tr>
+              <tr><td><code>git pull --ff-only</code></td><td>当前分支有上游时，仅允许快进更新。</td></tr>
+              <tr><td><code>git add -- path/to/file</code></td><td>暂存指定文件；替换示例路径。</td></tr>
+              <tr><td><code>git restore --staged -- path/to/file</code></td><td>取消暂存指定文件，保留工作区修改。</td></tr>
+              <tr><td><code>git commit -m "Describe change"</code></td><td>提交已暂存的内容。</td></tr>
+              <tr><td><code>git push</code></td><td>推送当前分支到已配置的上游。</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>新分支可用 <code>git switch -c feature/example</code> 创建并切换；首次推送该分支时可用 <code>git push -u origin feature/example</code> 设置上游。切换或拉取前先检查工作区和团队分支策略；不要使用 <code>git push --force</code>、<code>git reset --hard</code> 或覆盖文件的命令，除非明确了解影响并已做好恢复准备。</p>
+        <h4>仓库中的初始化脚本</h4>
+        <div class="warning"><a href="../Common/Git/git_init.sh">git_init.sh</a> 会暂存当前目录下全部文件、尝试提交和推送，并可能修改全局用户配置及现有 <code>origin</code>；HTTPS 模式还会设置全局 <code>credential.helper store</code>，可能以明文保存凭据。脚本会把提交失败当作“无内容”继续处理；SSH 测试可能因 GitHub 正常返回退出码 1 而误判失败，部分错误分支在直接运行时使用顶层 <code>return</code> 也会报错。<strong>优先使用上面的分步命令</strong>；如需使用脚本，先审阅源码、备份并确认所有影响。</div>
 </section>
       <footer class="meta" style="padding:2rem 0 0"><a href="index.html">返回知识库首页</a> · 多页静态网站 · 保留目录结构即可离线查看或部署。</footer>
     </main>
