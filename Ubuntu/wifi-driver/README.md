@@ -90,13 +90,7 @@ tester@10.190.62.117: Permission denied (publickey,password).
 
 模拟测试使用临时数据和命令替身，不代表真实 Ubuntu 网卡测试。临时测试数据已清理。
 
-本次启动安全修复的回归测试保存在 [test-wifi-driver-packages.sh](./test-wifi-driver-packages.sh)，覆盖本目录与仓库根目录的两份脚本。可在本目录运行：
-
-```bash
-bash test-wifi-driver-packages.sh
-```
-
-该测试只检查语法、LF 换行、帮助、参数错误及错误调用时的 Shell 状态，不执行网卡检查，不修改网络。
+本记录中的回归测试覆盖语法、LF 换行、帮助、参数错误及错误调用时的 Shell 状态，不执行网卡检查，不修改网络。当前仓库未保留对应的测试脚本。
 
 尚未验证：真实网卡驱动、真实固件匹配、目标仓库包可用性、离线依赖完整性、Server 驱动加载与联网。
 
@@ -191,7 +185,7 @@ ssh -t tester@192.168.1.13 "bash ~/wifi-driver-packages.sh --target-kernel 5.15.
 
 `.` 是在当前 Shell 中执行脚本，不会按首行声明自动启动 Bash。旧版脚本的 `set -euo pipefail`、`exit` 或执行错误可能使登录 Shell 退出，从而结束 SSH 会话；这不等同于网卡被关闭。脚本本身不修改网络配置或加载/卸载驱动。
 
-CRLF 换行也可能让 Bash 将 `pipefail` 后的回车当作选项名的一部分，导致 `invalid option name`。更新后的脚本使用 LF，仓库通过 [.gitattributes](../.gitattributes) 保持其换行格式。重新上传更新后的脚本；若传输或编辑工具再次改成 CRLF，可在 Ubuntu 上转换：
+CRLF 换行也可能让 Bash 将 `pipefail` 后的回车当作选项名的一部分，导致 `invalid option name`。更新后的脚本使用 LF，仓库通过 [.gitattributes](../../.gitattributes) 保持其换行格式。重新上传更新后的脚本；若传输或编辑工具再次改成 CRLF，可在 Ubuntu 上转换：
 
 ```bash
 sed -i 's/\r$//' wifi-driver-packages.sh

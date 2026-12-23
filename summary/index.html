@@ -1,0 +1,1163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Ubuntu、SLES、Wind River Linux 与 Windows 的系统、启动、网络、桌面和故障排查知识库。">
+  <title>系统工程师脚本与知识库</title>
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --panel: #fff;
+      --panel-hover: #f3f4f6;
+      --text: #202124;
+      --muted: #626970;
+      --accent: #0f6cbd;
+      --accent-soft: #e8f1fb;
+      --warn: #9a6700;
+      --danger: #b42318;
+      --border: #d9dde3;
+      --code: #20242a;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .05);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--text);
+      background: var(--bg);
+      font: 14px/1.58 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    button, input { font: inherit; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre, kbd { font-family: Consolas, "Cascadia Code", monospace; }
+    code:not(pre code) {
+      padding: .08rem .32rem;
+      color: #394150;
+      background: #eef0f3;
+      border-radius: .28rem;
+    }
+    kbd {
+      padding: .08rem .36rem;
+      color: #30343b;
+      background: #fff;
+      border: 1px solid #c8cdd3;
+      border-bottom-width: 2px;
+      border-radius: .25rem;
+      white-space: nowrap;
+    }
+    h1, h2, h3, h4 { line-height: 1.3; }
+    h1 { margin: 0; font-size: 1.65rem; font-weight: 650; }
+    h2 { margin: 0; font-size: 1.25rem; font-weight: 650; }
+    h3 { margin: 1.35rem 0 .55rem; font-size: 1rem; font-weight: 650; }
+    h4 { margin-bottom: .35rem; font-size: .92rem; }
+    p { margin: .45rem 0 .9rem; }
+    ul, ol { padding-left: 1.3rem; }
+    li { margin: .26rem 0; }
+    table { width: 100%; margin: .8rem 0 1.2rem; border-collapse: collapse; }
+    th, td {
+      padding: .7rem .75rem;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th { color: #454b52; background: #f7f8fa; font-weight: 600; }
+
+    .layout { display: grid; grid-template-columns: 292px minmax(0, 1fr); min-height: 100vh; }
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      padding: 20px 18px;
+      overflow-y: auto;
+      background: #fbfbfc;
+      border-right: 1px solid #e5e7eb;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: .7rem;
+      min-height: 42px;
+      margin-bottom: 18px;
+      padding: 0 10px;
+      font-size: 1.2rem;
+      font-weight: 650;
+    }
+    .brand-icon {
+      display: grid;
+      width: 32px;
+      height: 32px;
+      place-items: center;
+      color: #fff;
+      background: var(--accent);
+      border-radius: 8px;
+      font-weight: 700;
+    }
+    .nav-title {
+      margin: 17px 10px 5px;
+      color: #6b7178;
+      font-size: .72rem;
+      font-weight: 650;
+      letter-spacing: .04em;
+    }
+    .nav-group a {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-height: 38px;
+      margin: 2px 0;
+      padding: 7px 12px;
+      color: #30343b;
+      border-radius: 6px;
+    }
+    .nav-group a::before {
+      display: grid;
+      width: 18px;
+      height: 18px;
+      place-items: center;
+      color: #59616a;
+      content: "○";
+      font-size: 13px;
+    }
+    .nav-group a:hover, .nav-group a.active {
+      color: #174f7e;
+      background: var(--accent-soft);
+      text-decoration: none;
+    }
+    .nav-group a.active::before { color: var(--accent); content: "●"; font-size: 10px; }
+    main { width: min(1050px, calc(100% - 48px)); margin: 0 auto; padding: 18px 0 64px; }
+    .topbar {
+      position: sticky;
+      z-index: 20;
+      top: 0;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin: -18px 0 18px;
+      padding: 18px 0 12px;
+      background: rgba(245, 246, 248, .94);
+      backdrop-filter: blur(10px);
+    }
+    .search-shell { position: relative; flex: 1; }
+    .search-shell::before {
+      position: absolute;
+      top: 50%;
+      left: 14px;
+      color: #5d6670;
+      content: "⌕";
+      font-size: 21px;
+      transform: translateY(-53%);
+      pointer-events: none;
+    }
+    .search {
+      width: 100%;
+      height: 42px;
+      padding: 8px 44px 8px 42px;
+      color: var(--text);
+      background: #fff;
+      border: 1px solid #bfc6ce;
+      border-radius: 7px;
+      outline: none;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, .03);
+    }
+    .search:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(15, 108, 189, .18); }
+    .search-key {
+      position: absolute;
+      top: 50%;
+      right: 11px;
+      color: #777f87;
+      background: #f4f5f6;
+      border: 1px solid #d5d9de;
+      border-radius: 4px;
+      padding: 0 6px;
+      font-size: 12px;
+      transform: translateY(-50%);
+      pointer-events: none;
+    }
+    #resultCount { min-width: 116px; color: var(--muted); font-size: .78rem; text-align: right; }
+    .hero, .section {
+      margin-top: 14px;
+      padding: 22px 24px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+      scroll-margin-top: 82px;
+    }
+    .hero { padding-top: 24px; }
+    .hero p { max-width: 820px; color: #4d555e; }
+    .eyebrow { color: var(--accent); font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .hero h1 { margin: 4px 0 8px; }
+    .badges, .quick-links, .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .badge, .chip {
+      padding: 3px 9px;
+      color: #31536f;
+      background: #f0f5fa;
+      border: 1px solid #d5e3ef;
+      border-radius: 999px;
+      font-size: .78rem;
+    }
+    .quick-links a {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 36px;
+      padding: 7px 12px;
+      color: #245b87;
+      background: #f8fbfd;
+      border: 1px solid #d5e0e9;
+      border-radius: 6px;
+    }
+    .quick-links a::before { content: "↗"; }
+    .quick-links a:hover { background: #edf5fc; text-decoration: none; }
+    .section-head {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      margin: -4px -24px 18px;
+      padding: 0 24px 16px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .section-no {
+      display: inline-grid;
+      width: 26px;
+      height: 26px;
+      margin-right: 9px;
+      place-items: center;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-radius: 7px;
+      font-size: .72rem;
+      vertical-align: 2px;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .card {
+      padding: 15px 16px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .card h3, .card h4 { margin-top: 0; }
+    .notice, .warning, .danger, .success {
+      margin: 12px 0;
+      padding: 11px 13px;
+      border: 1px solid;
+      border-radius: 7px;
+    }
+    .notice { color: #244b69; background: #f0f7fd; border-color: #c9dfef; }
+    .warning { color: #664d13; background: #fff8e6; border-color: #ead49a; }
+    .danger { color: #75231d; background: #fff1f0; border-color: #efc2be; }
+    .success { color: #205a35; background: #effaf3; border-color: #c4e7d0; }
+    .notice strong, .warning strong, .danger strong, .success strong { color: inherit; }
+    .command {
+      position: relative;
+      margin: 9px 0 14px;
+      overflow: hidden;
+      background: var(--code);
+      border: 1px solid #13161a;
+      border-radius: 7px;
+    }
+    pre { margin: 0; padding: 14px 60px 14px 15px; overflow-x: auto; color: #edf2f7; }
+    .copy {
+      position: absolute;
+      top: 7px;
+      right: 7px;
+      padding: 3px 7px;
+      color: #dce4ec;
+      background: #30363d;
+      border: 1px solid #515a64;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: .72rem;
+    }
+    .copy:hover { background: #454d56; }
+    .file-list { list-style: none; padding: 0; }
+    .file-list li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid #eceef1; }
+    .file-list code { min-width: 11rem; }
+    details { margin: 9px 0; padding: 10px 12px; background: #fafbfc; border: 1px solid var(--border); border-radius: 7px; }
+    summary { color: #303b45; cursor: pointer; font-weight: 600; }
+    .meta { color: var(--muted); font-size: .8rem; }
+    mark { color: inherit; background: #ffed9c; border-radius: 2px; }
+    .hidden { display: none !important; }
+    .no-results {
+      display: none;
+      padding: 28px;
+      text-align: center;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .no-results.visible { display: block; }
+    .back-top {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      display: grid;
+      width: 38px;
+      height: 38px;
+      place-items: center;
+      color: #fff;
+      background: var(--accent);
+      border-radius: 50%;
+      box-shadow: var(--shadow);
+      text-decoration: none;
+      font-weight: 700;
+    }
+    @media (max-width: 880px) {
+      .layout { display: block; }
+      .sidebar { position: relative; height: auto; padding: 14px 16px; border-right: 0; border-bottom: 1px solid var(--border); }
+      .brand { margin: 0; }
+      .nav-group { display: flex; gap: 4px; overflow-x: auto; padding-top: 8px; }
+      .nav-title { display: none; }
+      .nav-group a { flex: 0 0 auto; min-height: 34px; padding: 6px 10px; border: 1px solid #e0e3e7; background: #fff; }
+      main { width: min(100% - 28px, 1050px); padding-top: 8px; }
+      .topbar { margin-top: -8px; }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      #resultCount { display: none; }
+    }
+    @media print {
+      body { background: #fff; }
+      .sidebar, .topbar, .back-top, .copy { display: none; }
+      .layout { display: block; }
+      main { width: auto; padding: 0; }
+      .hero, .section { break-inside: avoid; box-shadow: none; }
+      .command, pre { background: #f4f4f4; color: #111; }
+    }
+  </style>
+</head>
+<body id="top">
+  <div class="layout">
+    <aside class="sidebar" aria-label="页面导航">
+      <div class="brand">
+        <span class="brand-icon">#</span>
+        <span>知识库设置</span>
+      </div>
+      <nav class="nav-group">
+        <div class="nav-title">快速开始</div>
+        <a href="#quick">值班速查</a>
+        <a href="#matrix">系统矩阵</a>
+        <div class="nav-title">启动与安装</div>
+        <a href="#boot">BIOS / UEFI / GPT / MBR</a>
+        <a href="#install">系统安装</a>
+        <a href="#hp-bios">HP BIOS 工具</a>
+        <div class="nav-title">配置与网络</div>
+        <a href="#ubuntu">Ubuntu</a>
+        <a href="#sles">SLES</a>
+        <a href="#windriver">Wind River Linux</a>
+        <a href="#network">网络排障</a>
+        <a href="#wifi">Wi-Fi 驱动</a>
+        <a href="#vpn">VPN / 代理 / 证书</a>
+        <div class="nav-title">桌面与应用</div>
+        <a href="#desktop">输入法 / Dash to Dock</a>
+        <a href="#windows">Windows / Office</a>
+        <a href="#remote">SSH / XRDP / VNC</a>
+        <a href="#developer">开发环境</a>
+        <div class="nav-title">参考</div>
+        <a href="#hardware">USB / HID / 硬件</a>
+        <a href="#xiaozhi">小智 ESP32 服务</a>
+        <a href="#scripts">脚本索引</a>
+        <a href="#sources">README 与资料索引</a>
+      </nav>
+    </aside>
+
+    <main>
+      <div class="topbar">
+        <div class="search-shell">
+          <input id="search" class="search" type="search" placeholder="搜索设置、命令、脚本或主题" aria-label="搜索知识库" autocomplete="off">
+          <span class="search-key">Ctrl K</span>
+        </div>
+        <div id="resultCount">搜索全部主题</div>
+      </div>
+      <div id="noResults" class="no-results">
+        <h2>未找到相关内容</h2>
+        <p>尝试使用 Ubuntu、网络、VPN、BIOS、SLES、Windows 等简短关键词。</p>
+      </div>
+      <header class="hero searchable">
+        <div class="eyebrow">Offline single-file operations handbook</div>
+        <h1>系统工程师脚本与知识库</h1>
+        <p>以仓库中的 README、操作记录和脚本为基础，汇总 Ubuntu、SLES、Wind River Linux、Windows 的启动、安装、配置、网络、桌面、VPN、激活与硬件排障知识。</p>
+        <div class="badges">
+          <span class="badge">单 HTML 文件</span>
+          <span class="badge">可离线查看</span>
+          <span class="badge">脚本相对链接</span>
+          <span class="badge">适合后续部署网站</span>
+        </div>
+        <div class="quick-links">
+          <a href="#quick">立即排障</a>
+          <a href="#network">网络检查顺序</a>
+          <a href="#scripts">执行脚本</a>
+          <a href="#sources">原始文档</a>
+        </div>
+        <div class="notice"><strong>跨电脑使用方式：</strong>本页所有文件链接均为相对路径。请复制或下载<strong>整个项目目录</strong>后再打开 <code>summary/index.html</code>；如果只复制 HTML 文件，脚本和文档仍不会随文件移动。浏览器地址栏中的 <code>file://…</code> 是系统根据相对路径自动解析出的当前电脑绝对地址，不是页面中写死的机器路径。</div>
+        <p class="meta">生成日期：2026-12-23 · 静态部署入口：<code>summary/index.html</code> · 可直接离线打开。</p>
+      </header>
+
+      <section id="quick" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">01</span> 值班速查</h2><span class="meta">先只读诊断，再变更</span></div>
+        <div class="grid-3">
+          <div class="card">
+            <h3>系统识别</h3>
+            <div class="command"><pre><code>uname -a
+cat /etc/os-release
+uname -m
+uptime
+df -h</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>网络四层检查</h3>
+            <div class="command"><pre><code>ip -br link
+ip addr show
+ip route show
+resolvectl status 2>/dev/null || cat /etc/resolv.conf</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>服务日志</h3>
+            <div class="command"><pre><code>systemctl --failed
+journalctl -p 3 -b --no-pager
+journalctl -u 服务名 -b --no-pager</code></pre></div>
+          </div>
+        </div>
+        <div class="warning">
+          <strong>高风险操作：</strong>静态 IP、路由、防火墙、证书信任、Secure Boot、BIOS 固件和系统激活都可能导致失联、无法启动或授权状态变化。操作前备份配置并保留控制台/本地回退路径。
+        </div>
+        <div class="danger">
+          <strong>当前仓库警告：</strong><a href="../Common/Networking/static_ip/README.md">set_static_ip/README.md</a> 明确指出旧静态 IP 脚本已停用，不要执行 <code>set-static-ip.sh</code>、<code>QUICK_REFERENCE.sh</code> 或旧 HTML 中的示例。当前 Ubuntu 记录为 <code>10.190.62.138/22</code>、网关 <code>10.190.60.1</code>，DNS <code>10.56.56.56</code>、<code>10.56.56.156</code>；实际变更前仍要由网络管理员确认。
+        </div>
+        <details>
+          <summary>故障最小证据包</summary>
+          <div class="command"><pre><code>date -Is
+hostnamectl
+ip -br addr
+ip route
+ss -tulpn
+systemctl --failed
+journalctl -b --since "-30 min" --no-pager</code></pre></div>
+          <p>分享日志前删除密码、Token、Cookie、证书私钥、个人目录名和不适合公开的内部主机地址。</p>
+        </details>
+      </section>
+
+      <section id="matrix" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">02</span> 系统与工具矩阵</h2><span class="meta">相同目标，不同实现</span></div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>主题</th><th>Ubuntu</th><th>SLES / openSUSE</th><th>Wind River Linux</th><th>Windows</th></tr></thead>
+            <tbody>
+              <tr><td>软件包</td><td><code>apt</code> / <code>dpkg</code></td><td><code>zypper</code> / <code>rpm</code></td><td>通常为 RPM/OSTree/Yocto 输出；以实际 BSP 与镜像为准</td><td>MSI/MSIX、WinGet、DISM</td></tr>
+              <tr><td>网络管理</td><td>Netplan + NetworkManager</td><td>wicked 或 NetworkManager</td><td>通常 systemd-networkd / NetworkManager / 定制脚本</td><td><code>netsh</code>、PowerShell <code>NetTCPIP</code></td></tr>
+              <tr><td>服务</td><td><code>systemctl</code></td><td><code>systemctl</code></td><td>systemd 或 SysV，取决于镜像</td><td>Services / <code>sc.exe</code> / PowerShell</td></tr>
+              <tr><td>日志</td><td><code>journalctl</code>, <code>/var/log</code></td><td>相同，YaST 亦可辅助</td><td><code>journalctl</code> 或板端 syslog</td><td>事件查看器 / <code>Get-WinEvent</code></td></tr>
+              <tr><td>启动</td><td>UEFI/GRUB2 常见</td><td>UEFI/GRUB2，YaST 修复启动</td><td>U-Boot/UEFI/GRUB 由 BSP 决定</td><td>UEFI + Windows Boot Manager</td></tr>
+              <tr><td>仓库脚本</td><td>初始化、输入法、远程、Wi-Fi</td><td>静态网络说明、输入法、CA</td><td>无专用脚本；仅提供通用诊断方法</td><td>代理、VPN、监控、中文区域、Office/Windows 状态检查</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="boot" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">03</span> 系统启动：BIOS、UEFI、GPT、MBR</h2><span class="meta">先确认固件模式，再选择分区布局</span></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Linux：判断当前启动模式</h3>
+            <div class="command"><pre><code>[ -d /sys/firmware/efi ] &amp;&amp; echo UEFI || echo Legacy-BIOS
+lsblk -o NAME,PATH,FSTYPE,SIZE,MOUNTPOINTS,PARTTYPENAME
+sudo fdisk -l
+sudo parted -l</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>Windows：查看启动与磁盘</h3>
+            <div class="command"><pre><code>msinfo32
+bcdedit /enum firmware
+Get-Disk | Format-Table -Auto Number,FriendlyName,PartitionStyle,BootFromDisk,OperationalStatus
+Get-Partition | Format-Table -Auto</code></pre></div>
+          </div>
+        </div>
+        <h3>核心概念</h3>
+        <table>
+          <thead><tr><th>组合</th><th>推荐/兼容性</th><th>要求与要点</th></tr></thead>
+          <tbody>
+            <tr><td>UEFI + GPT</td><td>现代系统首选</td><td>创建 FAT32 ESP（EFI System Partition），可安装 x64 现代系统；支持较大磁盘和更多分区。</td></tr>
+            <tr><td>Legacy BIOS + MBR</td><td>旧硬件常见</td><td>依赖 GRUB Stage 1/MBR 或 Windows BCD 的兼容路径；最多 4 个主分区（可用扩展分区），MBR 约 2 TiB 地址限制。</td></tr>
+            <tr><td>UEFI + MBR</td><td>不作为默认选择</td><td>部分固件的 CSM/兼容模式可启动，但不建议新安装；需查目标固件和安装介质支持。</td></tr>
+            <tr><td>Legacy BIOS + GPT</td><td>特例</td><td>Linux 可通过 BIOS Boot Partition 支持部分场景；Windows 传统 BIOS 通常不支持 GPT 系统盘启动。</td></tr>
+          </tbody>
+        </table>
+        <h3>启动顺序故障树</h3>
+        <ol>
+          <li><strong>固件能否识别磁盘：</strong>检查数据线、电源、NVMe/SATA、AHCI/RAID 模式。</li>
+          <li><strong>安装介质是否匹配：</strong>UEFI 文件在 <code>EFI/BOOT/BOOTX64.EFI</code> 或厂商路径；介质模式必须与固件选择一致。</li>
+          <li><strong>是否有启动项：</strong>检查 UEFI NVRAM；部分主板可从 ESP 手工添加。</li>
+          <li><strong>引导程序是否存在：</strong>Linux 检查 ESP、GRUB；Windows 用 WinRE 进入 <code>bootrec</code> 相关修复。</li>
+          <li><strong>Secure Boot 是否阻挡：</strong>自编译 Linux 模块、第三方启动加载器或旧 GRUB 可能需要签名；不要无计划关闭企业设备安全启动。</li>
+        </ol>
+        <div class="warning"><strong>不要转换正在使用的磁盘。</strong>GPT/MBR 转换会影响分区与启动；先备份，再使用厂商支持的安装/转换流程。更改后核对 ESP、引导项和数据分区。</div>
+      </section>
+
+      <section id="install" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">04</span> 系统安装清单</h2><span class="meta">安装前、安装中、安装后</span></div>
+        <div class="grid-3">
+          <div class="card">
+            <h3>安装前</h3>
+            <ul>
+              <li>备份数据与旧启动配置。</li>
+              <li>记录 CPU、架构、内存、显卡、网卡、磁盘模式。</li>
+              <li>确认 ISO 镜像校验值、品牌/型号兼容性。</li>
+              <li>确定 UEFI/Legacy、GPT/MBR 和 Secure Boot 策略。</li>
+              <li>准备网卡、RAID/NVMe/显卡驱动。</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>安装中</h3>
+            <ul>
+              <li>核对目标磁盘，特别是多盘和 BitLocker/Linux 双系统。</li>
+              <li>创建正确 ESP、<code>/boot</code>、根、交换或独立数据盘。</li>
+              <li>保留可恢复的网络和管理员访问。</li>
+              <li>企业网络可先连接 DHCP，静态地址与证书随后再做。</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>安装后</h3>
+            <ul>
+              <li>更新固件/内核，安装缺失驱动。</li>
+              <li>验证时间、时区、语言、DNS、NTP。</li>
+              <li>创建普通用户，最小化 <code>root</code>/管理员使用。</li>
+              <li>启用磁盘加密与防火墙时保存恢复密钥。</li>
+              <li>记录配置和建立可启动恢复介质。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="hp-bios" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">05</span> HP Linux UEFI BIOS 更新</h2><span class="meta">维护窗口与电源冗余必需</span></div>
+        <p>仓库提供 HP UEFI 工具安装脚本：<a href="../Hardware/HP/install-all.sh">HP/install-all.sh</a>。它先编译并加载 <code>hpuefi</code> 内核模块，再安装 <code>hp-flash</code> 与 <code>hp-repsetup</code>。</p>
+        <div class="command"><pre><code>sudo bash Hardware/HP/install-all.sh
+lsmod | grep hpuefi
+ls -l /dev/hpuefi
+hp-flash --help
+hp-repsetup --help</code></pre></div>
+        <h3>HP 工具关键约束</h3>
+        <ul>
+          <li>仅适用兼容型号；BIOS 文件必须从 HP 官方支持页获取并与精确平台匹配。</li>
+          <li>仓库中的模块默认仅适用于 <strong>Secure Boot 关闭</strong> 的场景；启用 Secure Boot 需要按组织政策签名模块。</li>
+          <li>工具声明镜像有效性不能替代型号确认；自动化时避免盲目使用 <code>-y</code>。</li>
+          <li>刷新过程中不要重启、断电或休眠；更新完成后才重启生效。</li>
+          <li>若 BIOS 有管理员密码，需使用受保护的密码文件或授权输入方式，避免把明文密码写入共享脚本。</li>
+        </ul>
+        <div class="grid-2">
+          <div class="card">
+            <h4>模块诊断</h4>
+            <div class="command"><pre><code>sudo depmod -a
+sudo modprobe hpuefi
+dmesg | grep -i hpuefi</code></pre></div>
+          </div>
+          <div class="card">
+            <h4>主资料</h4>
+            <ul class="file-list">
+              <li><a href="../Hardware/HP/README.md">README_HP.md</a> <span>安装摘要</span></li>
+              <li><a href="../Hardware/HP/HP%20Linux%20Tools%20Readme.txt">HP Linux Tools Readme</a> <span>HP 原始说明</span></li>
+              <li><a href="../Hardware/HP/hpuefi-mod-3.06/README">hpuefi module README</a> <span>源码安装</span></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="ubuntu" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">06</span> Ubuntu 初始化与配置</h2><span class="meta">x86_64 / ARM64</span></div>
+        <p><a href="../Ubuntu/ubuntu_init.sh">ubuntu_init.sh</a> 自动检测 CPU 架构、设备类型、GPU、系统版本和内存，支持 x86_64、ARM64（包括 Jetson）。</p>
+        <div class="command"><pre><code>bash Ubuntu/ubuntu_init.sh -h
+bash Ubuntu/ubuntu_init.sh -hwinfo
+
+# 建议逐项执行，观察每一步结果
+bash Ubuntu/ubuntu_init.sh -ssh
+bash Ubuntu/ubuntu_init.sh -code
+bash Ubuntu/ubuntu_init.sh -remote
+bash Ubuntu/ubuntu_init.sh -sogou
+bash Ubuntu/ubuntu_init.sh -git
+bash Ubuntu/ubuntu_init.sh -conda
+bash Ubuntu/ubuntu_init.sh -fuse2</code></pre></div>
+        <table>
+          <thead><tr><th>选项</th><th>功能</th><th>注意事项</th></tr></thead>
+          <tbody>
+            <tr><td><code>-ssh</code></td><td>OpenSSH、服务与 22 端口</td><td>仅开放实际需要的来源和端口。</td></tr>
+            <tr><td><code>-remote</code></td><td>XRDP、3389 端口</td><td>先使用内网/VPN；不要直接暴露公网。</td></tr>
+            <tr><td><code>-sogou</code></td><td>Sogou + Fcitx</td><td>自动抓取下载地址，可用 <code>SOGOU_DEB_URL</code> 指定可信 URL。</td></tr>
+            <tr><td><code>-clash</code></td><td>Clash Verge</td><td>按架构选择 deb/AppImage；只使用组织允许的订阅配置。</td></tr>
+            <tr><td><code>-edge/-chrome</code></td><td>浏览器</td><td>ARM64 无官方 Chrome 时脚本改装 Chromium；Edge ARM64 需检查仓库可用性。</td></tr>
+            <tr><td><code>-conda</code></td><td>Miniconda</td><td>自动选 x86_64/aarch64；配置 conda-forge。</td></tr>
+            <tr><td><code>-ip</code></td><td>内置静态 IP</td><td>包含机器特定地址；<strong>不要盲目执行</strong>。优先阅读并核对当前网络文档。</td></tr>
+          </tbody>
+        </table>
+        <h3>Ubuntu 包/仓库冲突</h3>
+        <div class="command"><pre><code>apt-cache policy
+sudo apt update
+sudo apt --fix-broken install
+dpkg --audit
+
+# 仅当确认 VS Code 仓库 Signed-By 冲突时
+sudo rm -f /etc/apt/sources.list.d/vscode.list \
+  /etc/apt/sources.list.d/vscode.sources \
+  /usr/share/keyrings/microsoft.gpg
+sudo apt update</code></pre></div>
+        <div class="notice"><strong>脚本执行方式：</strong>仓库中的很多脚本使用 Bash 功能，不要用 <code>sh</code> 执行。普通 Ubuntu 初始化脚本直接 <code>bash Ubuntu/ubuntu_init.sh ...</code>；修改完成后查看输出和退出码。</div>
+      </section>
+
+      <section id="sles" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">07</span> SLES / SUSE 配置</h2><span class="meta">SLED 15 SP6 / zypper / wicked</span></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>识别与软件包</h3>
+            <div class="command"><pre><code>cat /etc/os-release
+uname -r
+rpm -qa --last | head
+sudo zypper refresh
+sudo zypper install --no-recommends 包名</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>确认网络管理器</h3>
+            <div class="command"><pre><code>systemctl is-active wicked
+systemctl is-active NetworkManager
+ip -br link
+ip route</code></pre></div>
+          </div>
+        </div>
+        <h3>静态 IP</h3>
+        <p>SLES 15 SP6 通常使用 wicked；不要直接复制 Ubuntu Netplan YAML。通过 YaST 的 Network Settings 修改静态 IP、网关和 DNS，并确保有物理控制台或带外访问。</p>
+        <div class="command"><pre><code>sudo yast2 lan
+sudo wicked ifstatus all
+sudo journalctl -u wicked -b --no-pager</code></pre></div>
+        <h3>IBus Intelligent Pinyin</h3>
+        <div class="command"><pre><code>sudo zypper install ibus ibus-gtk ibus-gtk3 ibus-libpinyin
+gsettings get org.gnome.desktop.input-sources sources</code></pre></div>
+        <p>GNOME“设置 → 键盘 → 输入源”添加 Intelligent Pinyin，使用 <kbd>Super</kbd> + <kbd>Space</kbd> 切换；未生效时注销重新登录。仓库记录了 GTK2 <code>im-ibus.so</code> 符号缺失的旧现象，应检查 IBus 库与软件源是否一致，不要立即强制覆盖系统库。</p>
+        <p>原始步骤：<a href="../SLES/how%20to%20install%20pinyin%20in%20SUSE.html">在 SUSE 上安装拼音输入法</a>。</p>
+      </section>
+
+      <section id="windriver" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">08</span> Wind River Linux / Yocto</h2><span class="meta">按 BSP 和镜像确认工具链</span></div>
+        <div class="notice">
+          <strong>仓库现状：</strong>当前没有 Wind River Linux 专用脚本。以下为跨版本可用的诊断框架；具体包管理器、启动加载器、网络栈和镜像构建目标必须以产品 BSP、LTS 版本和镜像配方为准。
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>运行目标端</h3>
+            <div class="command"><pre><code>cat /etc/os-release
+uname -a
+cat /proc/cmdline
+cat /proc/mounts
+df -h
+cat /sys/class/net/*/address 2>/dev/null
+dmesg | tail -n 100</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>构建主机</h3>
+            <div class="command"><pre><code>source setup.sh
+env | grep -E 'BB|MACHINE|DISTRO'
+bitbake-layers show-layers
+bitbake -e | grep -E '^(MACHINE|DISTRO|TMPDIR)='
+bitbake &lt;image-or-package&gt;</code></pre></div>
+          </div>
+        </div>
+        <h3>嵌入式启动诊断重点</h3>
+        <ul>
+          <li>串口是第一调试面：保留启动日志、SPL/U-Boot/UEFI 输出和 kernel cmdline。</li>
+          <li>确认 <code>MACHINE</code>、设备树（DTB）、U-Boot/UEFI 配置、内核配方属于同一 BSP。</li>
+          <li>Kernel ABI 变化时必须重编译外部模块；不要混装其他镜像的 <code>.ko</code>。</li>
+          <li>rootfs 只读时，持久化配置需要更新层/镜像配方或专用 writable 分区，不应依赖重启后丢失的手改。</li>
+          <li>若有 OTA/OSTree 或镜像升级机制，变更前确认 rollback、健康检查和 slot/A-B 状态。</li>
+        </ul>
+        <details>
+          <summary>常见构建失败分类</summary>
+          <ul>
+            <li><strong>fetch：</strong>源码 URL、代理、许可证/镜像缓存。</li>
+            <li><strong>patch：</strong>补丁与 upstream 版本不匹配。</li>
+            <li><strong>compile：</strong>交叉工具链、头文件、ABI、并行度。</li>
+            <li><strong>package_qa：</strong>RPATH、依赖、架构、文件权限。</li>
+            <li><strong>image：</strong>根文件系统大小、重复文件、许可证和 packagegroup。</li>
+          </ul>
+        </details>
+      </section>
+
+      <section id="network" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">09</span> 网络故障排查</h2><span class="meta">物理层 → 链路 → IP → 路由 → DNS → 代理/端口</span></div>
+        <ol>
+          <li><strong>物理/链路：</strong><code>ip -br link</code>、网线、Wi-Fi 射频、驱动、USB 枚举。</li>
+          <li><strong>地址：</strong><code>ip addr</code>、DHCP 租约、子网是否正确、是否冲突。</li>
+          <li><strong>网关：</strong><code>ip route</code>、<code>ping 网关</code>。</li>
+          <li><strong>公网可达：</strong><code>ping 1.1.1.1</code>；ICMP 被禁时改用 <code>curl -I</code>。</li>
+          <li><strong>DNS：</strong><code>resolvectl</code>/<code>cat /etc/resolv.conf</code>、<code>dig 域名</code>。</li>
+          <li><strong>TCP：</strong><code>ss -tn</code>、<code>nc -vz host port</code>、防火墙。</li>
+          <li><strong>代理/VPN：</strong>检查 WinINet、WinHTTP、环境变量与企业代理端点，不要只看单一层。</li>
+        </ol>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Linux</h3>
+            <div class="command"><pre><code>ip -br link
+ip addr
+ip route
+ping -c 3 网关
+ping -c 3 1.1.1.1
+dig +short example.com
+ss -tunap
+sudo journalctl -k -b --no-pager</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>Windows</h3>
+            <div class="command"><pre><code>ipconfig /all
+Get-NetIPConfiguration
+route print
+Test-NetConnection 1.1.1.1
+Resolve-DnsName example.com
+Test-NetConnection example.com -Port 443
+netsh winhttp show proxy</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>链路持续监控</h3>
+            <div class="command"><pre><code>.\Windows\internetMonitoring.ps1 -Start
+.\Windows\internetMonitoring.ps1 -Status
+.\Windows\internetMonitoring.ps1 -Stop</code></pre></div>
+            <p>每 20 秒记录 Ping 和约 1 MB 下载测速结果到 CSV。公网测速资源变化时应替换为组织认可的探测地址。</p>
+          </div>
+        </div>
+        <h3>静态 IP：正确顺序</h3>
+        <ul>
+          <li>先确认 DHCP 当前值、网卡名、预留地址、子网、网关、DNS 和 DNS search domain。</li>
+          <li>先备份到专用目录，再生成候选配置；远程机器保留控制台、out-of-band、定时回滚。</li>
+          <li>Ubuntu 优先确认 Netplan 实际 renderer；SLES 使用 wicked/YaST；不要跨系统套用配置。</li>
+          <li>应用后分别验证 IP、路由、网关、DNS 与实际业务端口。</li>
+        </ul>
+        <p><a href="../Common/Networking/static_ip/README.md">静态 IP 当前说明</a> 是唯一应优先采用的仓库入口；目录内其他文件多是已停止的历史记录。</p>
+      </section>
+
+      <section id="wifi" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">10</span> Wi-Fi 驱动与离线包</h2><span class="meta">识别模块 → 归属包 → 目标内核</span></div>
+        <p><a href="../Ubuntu/wifi-driver/wifi-driver-packages.sh">wifi-driver-packages.sh</a> 是只读诊断工具，应在“网卡能正常工作”的 Ubuntu Desktop 上用独立 Bash 运行，绝不能 <code>.</code> 或 <code>source</code>。完整操作记录位于 <a href="../Ubuntu/wifi-driver/README.md">wifi-driver_pack/readm.md</a>。</p>
+        <div class="command"><pre><code>bash Ubuntu/wifi-driver/wifi-driver-packages.sh -h
+bash Ubuntu/wifi-driver/wifi-driver-packages.sh \
+  --target-kernel 5.15.0-119-generic \
+  --target-arch amd64 \
+  --target-release 22.04 \
+  --interface wlan0</code></pre></div>
+        <ul>
+          <li>返回 <code>3</code> 表示需要人工审核，不等于已给出完整驱动方案。</li>
+          <li>匹配包所有权不证明旧内核支持对应 USB ID。</li>
+          <li>不要把 Desktop 的 <code>.ko</code> 直接复制到 Server；模块必须匹配运行内核与架构。</li>
+          <li>DKMS 需要驱动源码、<code>dkms</code>、<code>build-essential</code>、目标内核 headers；Secure Boot 下还需要签名与密钥注册。</li>
+          <li><code>apt download</code> 不自动下载完整离线依赖。</li>
+        </ul>
+        <h3>目标 Server 验证</h3>
+        <div class="command"><pre><code>uname -r
+lsusb
+ip -br link
+rfkill list
+sudo journalctl -k -b --no-pager |
+  grep -Ei 'usb|firmware|wlan|wifi|80211|verification|key was rejected'</code></pre></div>
+        <table>
+          <thead><tr><th>现象</th><th>优先检查</th></tr></thead>
+          <tbody>
+            <tr><td><code>lsusb</code> 无设备</td><td>物理连接、供电、USB 控制器、虚拟机直通。</td></tr>
+            <tr><td>USB 可见、无无线接口</td><td>模块、固件、USB ID 支持、Secure Boot。</td></tr>
+            <tr><td>无线接口存在但无网络</td><td>rfkill、Wi-Fi 认证、IP、路由、DNS。</td></tr>
+            <tr><td><code>Invalid module format</code></td><td>模块与运行内核不兼容。</td></tr>
+            <tr><td><code>Key was rejected</code></td><td>内核模块签名与 Secure Boot trust。</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="vpn" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">11</span> VPN、代理与企业 CA</h2><span class="meta">区分 WinINet、WinHTTP、NSS 与系统 CA</span></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>GlobalProtect</h3>
+            <p><a href="../Windows/Restart%20GlobalProtect.bat">Restart GlobalProtect.bat</a> 会自提升权限，刷新 DNS，重置 IP/Winsock，并重启 <code>PanGPS</code> 服务。</p>
+            <div class="warning"><strong>影响范围：</strong>该脚本会修改系统网络栈并可能中断连接。执行前保存远程会话，完成后按提示重启。</div>
+            <div class="command"><pre><code>sc query PanGPS
+ipconfig /flushdns
+netsh int ip reset
+netsh winsock reset</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>Windows 本地代理</h3>
+            <p><a href="../Windows/autoProxy.ps1">autoProxy.ps1</a> 管理 <code>127.0.0.1:17890</code> 的 WinINet 手动代理；<a href="../Windows/autoProxy.bat">autoProxy.bat</a> 提供包装入口。</p>
+            <div class="command"><pre><code>.\Windows\autoProxy.ps1 -Status
+.\Windows\autoProxy.ps1 -Auto
+.\Windows\autoProxy.ps1 -Clear
+
+netsh winhttp show proxy</code></pre></div>
+            <p><code>-Auto</code> 检测本地端口，若不存在则关闭手动代理；PAC 不会被删除，WinHTTP 也不是同一配置。</p>
+          </div>
+        </div>
+        <h3>企业根 CA</h3>
+        <p><a href="../Common/Certificates/installCA/install-ca.sh">install-ca.sh</a> 支持 Ubuntu 与 SLES，安装系统 CA 并更新 Chromium NSS。Windows 导出入口是 <a href="../Common/Certificates/installCA/export-ca-windows.ps1">export-ca-windows.ps1</a>；完整流程见 <a href="../Common/Certificates/installCA/how%20to%20install%20CA%20in%20SUSE%20in%20VirtualBox.html">SUSE CA 指南</a>。</p>
+        <div class="command"><pre><code># Windows：在目标目录中运行
+&amp; .\export-ca-windows.ps1
+
+# SUSE
+sudo zypper install openssl mozilla-nss-tools ca-certificates
+bash ./install-ca.sh
+# 或
+bash ./install-ca.sh --cert ./gehealthcarerootca1.pem</code></pre></div>
+        <div class="danger"><strong>安全要求：</strong>只安装 IT 可信渠道提供的根 CA，导入前核对 SHA-256 指纹；不要导入私钥，也不要通过禁用 TLS 验证绕过证书错误。脚本必须以运行浏览器的普通用户启动，不能整体用 <code>sudo</code>。</div>
+      </section>
+
+      <section id="desktop" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">12</span> Linux 输入法与桌面</h2><span class="meta">Fcitx、IBus、Dash to Dock</span></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Ubuntu Sogou / Fcitx</h3>
+            <div class="command"><pre><code>bash Ubuntu/ubuntu_init.sh -sogou
+echo "$GTK_IM_MODULE $QT_IM_MODULE $XMODIFIERS"
+pgrep -a fcitx
+fcitx-configtool</code></pre></div>
+            <p>安装后通常需要注销或重启。<a href="../Ubuntu/config_sogou.sh">config_sogou.sh</a> 实际安装的是 SunPinyin/Fcitx，并设置用户级 systemd 自启；文件名中的 Sogou 与实际软件包目标不完全一致。</p>
+          </div>
+          <div class="card">
+            <h3>Dash to Dock</h3>
+            <div class="command"><pre><code># 先确认扩展已安装并启用
+gnome-extensions list
+gsettings get org.gnome.shell.extensions.dash-to-dock dock-position
+gsettings set org.gnome.shell.extensions.dash-to-dock dock-position 'BOTTOM'
+gsettings set org.gnome.shell.extensions.dash-to-dock autohide true
+gsettings set org.gnome.shell.extensions.dash-to-dock intellihide true
+gsettings set org.gnome.shell.extensions.dash-to-dock dash-max-icon-size 40</code></pre></div>
+            <p>如果 schema 不存在，说明扩展未安装或版本不兼容；不要手工写一套 GNOME 配置覆盖正常扩展状态。</p>
+          </div>
+        </div>
+        <h3>桌面输入法故障顺序</h3>
+        <ol>
+          <li>输入框架进程存在：Fcitx / IBus。</li>
+          <li>环境变量已注入当前图形会话。</li>
+          <li>输入源已启用并处于正确列表位置。</li>
+          <li>终端正常但 GUI 不正常时，检查 <code>gtk/qt</code> 模块、Wayland/X11 和 Flatpak/Snap 沙箱变量。</li>
+          <li>注销后重新登录或重启，不要只在当前终端修改。</li>
+        </ol>
+      </section>
+
+      <section id="windows" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">13</span> Windows、Office 与中文环境</h2><span class="meta">使用组织授权的正规激活方式</span></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>中文乱码修复</h3>
+            <p><a href="../Windows/correct_language_issue.ps1">correct_language_issue.ps1</a> 将系统 locale、区域和 UI override 设置为 <code>zh-CN</code>，GeoID 设为中国；必须以管理员运行并重启。</p>
+            <div class="command"><pre><code># 管理员 PowerShell
+.\Windows\correct_language_issue.ps1
+Get-WinSystemLocale
+Get-Culture</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>系统完整性</h3>
+            <div class="command"><pre><code># 管理员 PowerShell
+dism /online /cleanup-image /scanhealth
+dism /online /cleanup-image /restorehealth
+sfc /scannow
+Get-WinEvent -FilterHashtable @{
+  LogName='System'; Level=1,2; StartTime=(Get-Date).AddHours(-2)
+} -MaxEvents 50</code></pre></div>
+          </div>
+        </div>
+        <h3>Windows 正版激活状态检查</h3>
+        <div class="command"><pre><code># 只读状态
+slmgr /dli
+slmgr /dlv
+slmgr /xpr
+
+# 已连接组织激活服务且已配置许可时
+slmgr /ato</code></pre></div>
+        <h3>Microsoft Office 正版激活状态检查</h3>
+        <div class="command"><pre><code># 先进入 Microsoft Office 根目录（示例路径随 Click-to-Run 版本变化）
+cscript ospp.vbs /dstatus
+cscript ospp.vbs /act</code></pre></div>
+        <div class="notice">
+          <strong>合规边界：</strong>许可证、KMS 主机、MAK、Microsoft 365 登录和企业订阅必须来自组织 IT。不要在知识库中保存产品密钥、租户凭据或绕过正版验证的命令；激活失败时收集 <code>/dstatus</code>、系统时间、网络和许可通道信息后联系 IT。
+        </div>
+      </section>
+
+      <section id="remote" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">14</span> SSH、XRDP 与 VNC</h2><span class="meta">默认拒绝公网直连</span></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Ubuntu 远程安装</h3>
+            <p><a href="../Ubuntu/Install-remote.sh">Install-remote.sh</a> 支持 XRDP、TigerVNC/XFCE、SSH。它当前必须以 root 执行。</p>
+            <div class="command"><pre><code>sudo bash Ubuntu/Install-remote.sh --xrdp
+sudo bash Ubuntu/Install-remote.sh --ssh
+sudo bash Ubuntu/Install-remote.sh --xrdp --vnc</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>Git SSH</h3>
+            <div class="command"><pre><code>ssh-keygen -t ed25519 -C "you@example.com"
+chmod 700 ~/.ssh
+chmod 600 ~/.ssh/id_ed25519
+chmod 644 ~/.ssh/id_ed25519.pub
+ssh -T git@github.com
+ssh -vT git@github.com</code></pre></div>
+          </div>
+        </div>
+        <div class="warning"><strong>XRDP 3389、VNC 5900+、SSH 22 不应直接开放到互联网。</strong>优先使用企业 VPN、堡垒机、IP allowlist、密钥认证和 MFA。VNC 协议未必加密，需通过 SSH 隧道或受信网络。</div>
+        <p>Git 初始化脚本 <a href="../Common/Git/git_init.sh">git_init.sh</a> 可初始化、提交并推送到 GitHub：</p>
+        <div class="command"><pre><code>bash Common/Git/git_init.sh https://github.com/user/repo.git "Initial commit"
+# 或先配置 SSH
+bash Common/Git/git_init.sh git@github.com:user/repo.git</code></pre></div>
+      </section>
+
+      <section id="developer" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">15</span> 开发环境与终端</h2><span class="meta">Conda、ESP-IDF、PowerShell、Git</span></div>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Conda</h3>
+            <p><a href="../Windows/profile.ps1">profile.ps1</a> 初始化 Windows 的 Miniconda PowerShell；<code>ubuntu_init.sh -conda</code> 安装 Linux 版本。</p>
+            <div class="command"><pre><code>conda create -n myenv python=3.11
+conda activate myenv
+conda config --show-sources</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>ESP-IDF</h3>
+            <p><a href="../Windows/Microsoft.PowerShell_profile.ps1">PowerShell profile</a> 定义 <code>set_idf</code>；仓库 <a href="../Ubuntu/.bashrc">.bashrc</a> 提供 Linux 同名 alias。</p>
+            <div class="command"><pre><code>set_idf
+idf.py --version
+idf.py build
+idf.py flash monitor</code></pre></div>
+          </div>
+          <div class="card">
+            <h3>Git 代理</h3>
+            <div class="command"><pre><code>git config --global --get-regexp '^http.*proxy'
+git config --global http.proxy http://127.0.0.1:7897
+git config --global --unset http.proxy
+git config --global --unset https.proxy</code></pre></div>
+          </div>
+        </div>
+        <p>仓库 PowerShell profile 路径与用户目录、ESP-IDF 版本硬编码；迁移到其他机器时先编辑路径并验证版本，不应直接覆盖现有 PowerShell profile。</p>
+      </section>
+
+      <section id="hardware" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">16</span> USB、HID 与硬件测试</h2><span class="meta">xHCI、唤醒、触控、摄像头</span></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>USB 唤醒</h3>
+            <p><a href="../Hardware/enable-usb-wakeup.sh">enable-usb-wakeup.sh</a> 临时向 USB controller/device 的 sysfs <code>power/wakeup</code> 写入 <code>enabled</code>。</p>
+            <div class="warning">设置在重启后失效；若需持久化，应建立可回滚、已测试的 systemd udev/service 规则，而不是让任意启动脚本覆盖所有设备。</div>
+          </div>
+          <div class="card">
+            <h3>RealSense / Touch 测试</h3>
+            <p><a href="../Hardware/IRD_Touch_Function_Stress_Test.py">IRD_Touch_Function_Stress_Test.py</a> 采集 RGB、Depth、双 IR、FPS、USB 设备与触控次数，并按小时保存 CSV/截图。</p>
+            <p>它假定触控设备为 <code>/dev/input/event8</code>，依赖 <code>opencv</code>、<code>numpy</code>、<code>pyrealsense2</code>；其他机器必须先确认事件节点。</p>
+          </div>
+        </div>
+        <h3>USB 3.1 / HID 知识要点</h3>
+        <ul>
+          <li>USB 3.x 每微帧为 125 µs；HID 使用周期性 Interrupt endpoint，不是普通 Bulk。</li>
+          <li>xHCI 在硬件层执行带宽与调度，Bulk 流量通常使用剩余容量。</li>
+          <li>实际异常常来自较慢的 Hub、带宽/供电、错误 firmware、驱动或共享 root port，而非 HID 与视频天然不兼容。</li>
+          <li>排查时查看 <code>lsusb -t</code>、hub 拓扑、链路速度、dmesg/xHCI 日志和 device power。</li>
+        </ul>
+        <p>详细分析：<a href="../Hardware/USB3.1_HID_RealTime_Analysis_Report.md">USB3.1 HID 实时分析报告</a>。</p>
+      </section>
+
+      <section id="xiaozhi" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">17</span> 小智 ESP32 Docker 服务</h2><span class="meta">8000 WebSocket / 8003 HTTP</span></div>
+        <p><a href="../Common/Applications/xiaozhi/deploy_simple_server.sh">deploy_simple_server.sh</a> 准备 Docker Compose、配置和 SenseVoiceSmall 模型；部署目录默认位于 <code>$HOME/AI_Tools/xiaozhi-server</code>。</p>
+        <div class="command"><pre><code>bash Common/Applications/xiaozhi/deploy_simple_server.sh
+cd ~/AI_Tools/xiaozhi-server
+
+# 若 Docker Desktop context/credential helper 冲突
+bash /path/to/myscript/Common/Applications/xiaozhi/fix_docker.sh
+docker context use default
+
+docker compose up -d
+docker ps
+docker logs -f xiaozhi-esp32-server
+curl http://localhost:8003/xiaozhi/ota/</code></pre></div>
+        <ul>
+          <li>需在配置中设置真实 LLM API key；日志中的占位 key 不能用于对话。</li>
+          <li>WebSocket 地址为 <code>ws://IP:8000/xiaozhi/v1/</code>，不能直接用浏览器 HTTP 方式验证。</li>
+          <li>仓库 <a href="../Common/Applications/xiaozhi/test_websocket.py">test_websocket.py</a> 中地址为机器特定值，执行前需要修改。</li>
+          <li>挂载错误时，先核对宿主机文件，再按容器名称删除旧实例并重新 <code>compose up</code>。</li>
+        </ul>
+        <p>完整记录：<a href="../Common/Applications/xiaozhi/README.md">xiaozhi/README.md</a>。</p>
+      </section>
+
+      <section id="scripts" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">18</span> 执行脚本索引</h2><span class="meta">点击文件，浏览器按类型打开或下载</span></div>
+        <table>
+          <thead><tr><th>脚本</th><th>平台 / 用途</th><th>执行提示</th></tr></thead>
+          <tbody>
+            <tr><td><a href="../Ubuntu/ubuntu_init.sh">ubuntu_init.sh</a></td><td>Ubuntu 初始化</td><td><code>bash Ubuntu/ubuntu_init.sh -h</code>；逐项执行。</td></tr>
+            <tr><td><a href="../Ubuntu/Install-remote.sh">Install-remote.sh</a></td><td>Ubuntu SSH/XRDP/VNC</td><td><code>sudo bash Ubuntu/Install-remote.sh --xrdp</code>。</td></tr>
+            <tr><td><a href="../Ubuntu/config_sogou.sh">config_sogou.sh</a></td><td>Ubuntu Fcitx/SunPinyin</td><td>文件名与实现目标不完全一致；注销后生效。</td></tr>
+            <tr><td><a href="../Ubuntu/wifi-driver/wifi-driver-packages.sh">wifi-driver-packages.sh</a></td><td>Ubuntu Wi-Fi 离线包诊断</td><td>只读，必须以独立 <code>bash</code> 运行。</td></tr>
+            <tr><td><a href="../Hardware/enable-usb-wakeup.sh">enable-usb-wakeup.sh</a></td><td>Linux USB 唤醒</td><td>临时设置，重启后失效。</td></tr>
+            <tr><td><a href="../Common/Git/git_init.sh">git_init.sh</a></td><td>Git 初始化和 GitHub push</td><td>检查远程仓库为空及用户身份。</td></tr>
+            <tr><td><a href="../Hardware/HP/install-all.sh">HP/install-all.sh</a></td><td>HP UEFI BIOS 工具</td><td>高风险，需 root、兼容型号、维护窗口。</td></tr>
+            <tr><td><a href="../Common/Certificates/installCA/install-ca.sh">installCA/install-ca.sh</a></td><td>Ubuntu/SLES 企业 CA</td><td>普通用户运行；先核对指纹。</td></tr>
+            <tr><td><a href="../Common/Certificates/installCA/export-ca-windows.ps1">installCA/export-ca-windows.ps1</a></td><td>Windows 导出公开根证书</td><td>在空目录执行，不导出私钥。</td></tr>
+            <tr><td><a href="../Windows/autoProxy.ps1">autoProxy.ps1</a></td><td>Windows WinINet 代理</td><td><code>-Status/-Auto/-Clear</code>。</td></tr>
+            <tr><td><a href="../Windows/Restart%20GlobalProtect.bat">Restart GlobalProtect.bat</a></td><td>Windows VPN 网络栈重置</td><td>自提升；可能短时中断网络。</td></tr>
+            <tr><td><a href="../Windows/correct_language_issue.ps1">correct_language_issue.ps1</a></td><td>Windows 中文 locale</td><td>管理员执行并重启。</td></tr>
+            <tr><td><a href="../Windows/internetMonitoring.ps1">internetMonitoring.ps1</a></td><td>Windows 网络连续监控</td><td><code>-Start/-Status/-Stop</code>。</td></tr>
+            <tr><td><a href="../Windows/test_ping.ps1">test_ping.ps1</a></td><td>Ping 逻辑测试</td><td>生成 <code>test_log.csv</code>。</td></tr>
+            <tr><td><a href="../Windows/test_speed.ps1">test_speed.ps1</a></td><td>简易下载测速</td><td>仅粗略测量，公网目标可变。</td></tr>
+            <tr><td><a href="../Common/Applications/xiaozhi/deploy_simple_server.sh">xiaozhi/deploy_simple_server.sh</a></td><td>小智 Docker 文件准备</td><td>下载约 890 MB 模型。</td></tr>
+            <tr><td><a href="../Common/Applications/xiaozhi/fix_docker.sh">xiaozhi/fix_docker.sh</a></td><td>Docker context/credential 修复</td><td>会备份 <code>~/.docker/config.json</code>。</td></tr>
+            <tr><td><a href="../Common/Applications/xiaozhi/test_websocket.py">xiaozhi/test_websocket.py</a></td><td>小智 WebSocket 测试</td><td>先修改固定 IP。</td></tr>
+            <tr><td><a href="../Hardware/IRD_Touch_Function_Stress_Test.py">IRD_Touch_Function_Stress_Test.py</a></td><td>RealSense + Touch 测试</td><td>确认 Python 依赖和 event 设备。</td></tr>
+            <tr><td><a href="../Common/Networking/static_ip/set-static-ip.sh">set_static_ip/set-static-ip.sh</a></td><td><strong>已停用</strong>的旧网络脚本</td><td class="danger">不要执行；仅用于历史追溯。</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="sources" class="section searchable">
+        <div class="section-head"><h2><span class="section-no">19</span> README 与原始资料索引</h2><span class="meta">知识来源与证据边界</span></div>
+        <p>本页已汇总当前目录及其子目录中找到的 README/Readme 文档；点击以下链接可查看原文。</p>
+        <div class="grid-2">
+          <div class="card">
+            <h3>README</h3>
+            <ul class="file-list">
+              <li><a href="../README.md">README.md</a></li>
+              <li><a href="../Hardware/HP/README.md">README_HP.md</a></li>
+              <li><a href="../Common/Networking/static_ip/README.md">set_static_ip/README.md</a></li>
+              <li><a href="../Common/Applications/xiaozhi/README.md">xiaozhi/README.md</a></li>
+              <li><a href="../Hardware/HP/hpuefi-mod-3.06/README">HP/hpuefi-mod-3.06/README</a></li>
+              <li><a href="../Hardware/HP/HP%20Linux%20Tools%20Readme.txt">HP/HP Linux Tools Readme.txt</a></li>
+              <li><a href="../Ubuntu/wifi-driver/README.md">wifi-driver_pack/readm.md</a></li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>补充文档</h3>
+            <ul class="file-list">
+              <li><a href="../SLES/how%20to%20install%20pinyin%20in%20SUSE.html">SUSE 拼音输入法</a></li>
+              <li><a href="../Common/Certificates/installCA/how%20to%20install%20CA%20in%20SUSE%20in%20VirtualBox.html">SUSE CA 安装</a></li>
+              <li><a href="../Hardware/USB3.1_HID_RealTime_Analysis_Report.md">USB 3.1/HID 分析</a></li>
+              <li><a href="../Common/Networking/static_ip/how-to-set-static-ip.html">旧静态 IP 页面（停用）</a></li>
+              <li><a href="../Common/Networking/static_ip/INDEX.txt">旧静态 IP 索引（停用）</a></li>
+            </ul>
+          </div>
+        </div>
+        <div class="notice">
+          <strong>维护建议：</strong>每次新增或修改脚本时同步更新本页。未来部署到服务器时，保留目录层级并把仓库发布到静态 HTTP 根目录；相对链接即可继续工作。不要把 API key、订阅 Token、私钥、内部证书私钥和真实凭据发布到网站。
+        </div>
+        <div class="warning">
+          <strong>知识页不替代厂商文档：</strong>BIOS、Wind River BSP、企业 KMS/VPN、存储转换和内核驱动均依赖具体型号与授权配置。遇到版本差异时，以目标系统输出和厂商支持说明为准。
+        </div>
+      </section>
+
+      <footer class="meta" style="padding:2rem 0 0">
+        mscript local knowledge base · 本文件仅依赖当前 HTML、CSS、JavaScript，可直接在浏览器离线打开。
+      </footer>
+    </main>
+  </div>
+
+  <a class="back-top" href="#top" aria-label="返回顶部">↑</a>
+
+  <script>
+    (function () {
+      const search = document.getElementById('search');
+      const count = document.getElementById('resultCount');
+      const noResults = document.getElementById('noResults');
+      const sections = Array.from(document.querySelectorAll('.searchable'));
+      const navLinks = Array.from(document.querySelectorAll('.nav-group a'));
+
+      document.querySelectorAll('.command pre').forEach((pre) => {
+        const button = document.createElement('button');
+        button.className = 'copy';
+        button.type = 'button';
+        button.textContent = '复制';
+        button.addEventListener('click', async () => {
+          const text = pre.innerText.replace(/\n$/, '');
+          try {
+            await navigator.clipboard.writeText(text);
+            button.textContent = '已复制';
+          } catch (error) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            textarea.remove();
+            button.textContent = '已复制';
+          }
+          setTimeout(() => { button.textContent = '复制'; }, 1400);
+        });
+        pre.parentElement.appendChild(button);
+      });
+
+      function clearHighlights() {
+        document.querySelectorAll('mark.search-hit').forEach((mark) => {
+          mark.replaceWith(document.createTextNode(mark.textContent));
+        });
+      }
+
+      function highlight(section, query) {
+        const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT, {
+          acceptNode(node) {
+            if (!node.nodeValue.trim() || node.parentElement.closest('script, style, mark')) {
+              return NodeFilter.FILTER_REJECT;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          }
+        });
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        const lowerQuery = query.toLocaleLowerCase();
+        nodes.forEach((node) => {
+          const text = node.nodeValue;
+          const lowerText = text.toLocaleLowerCase();
+          const index = lowerText.indexOf(lowerQuery);
+          if (index < 0) return;
+          const fragment = document.createDocumentFragment();
+          fragment.append(text.slice(0, index));
+          const mark = document.createElement('mark');
+          mark.className = 'search-hit';
+          mark.textContent = text.slice(index, index + query.length);
+          fragment.append(mark, text.slice(index + query.length));
+          node.replaceWith(fragment);
+        });
+      }
+
+      function filterSections() {
+        clearHighlights();
+        const query = search.value.trim();
+        const lowerQuery = query.toLocaleLowerCase();
+        let matches = 0;
+        sections.forEach((section) => {
+          const hit = !query || section.textContent.toLocaleLowerCase().includes(lowerQuery);
+          section.classList.toggle('hidden', !hit);
+          if (hit) {
+            matches += 1;
+            if (query) highlight(section, query);
+          }
+        });
+        noResults.classList.toggle('visible', Boolean(query) && matches === 0);
+        count.textContent = query ? '找到 ' + matches + ' / ' + sections.length + ' 个主题' : '搜索全部 ' + sections.length + ' 个主题';
+      }
+
+      search.addEventListener('input', filterSections);
+
+      document.addEventListener('keydown', (event) => {
+        if ((event.key === '/' || (event.ctrlKey && event.key.toLocaleLowerCase() === 'k')) && document.activeElement !== search) {
+          event.preventDefault();
+          search.focus();
+          search.select();
+        }
+        if (event.key === 'Escape' && document.activeElement === search) {
+          search.value = '';
+          filterSections();
+          search.blur();
+        }
+      });
+
+      if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver((entries) => {
+          const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+          if (!visible) return;
+          navLinks.forEach((link) => link.classList.toggle('active', link.hash === '#' + visible.target.id));
+        }, { rootMargin: '-18% 0px -68% 0px', threshold: [0, .2, .6] });
+        sections.filter((section) => section.id).forEach((section) => observer.observe(section));
+      }
+
+      filterSections();
+    }());
+  </script>
+</body>
+</html>

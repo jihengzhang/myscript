@@ -1,4 +1,17 @@
-# Ubuntu Initialization Scripts
+# System Engineering Scripts
+
+## Repository layout
+
+- [`Ubuntu/`](./Ubuntu/) - Ubuntu initialization, remote access, input method, and Wi-Fi diagnosis
+- [`SLES/`](./SLES/) - SLES/SUSE-specific desktop and input method instructions
+- [`Windows/`](./Windows/) - PowerShell/batch networking, locale, VPN, monitoring, and profiles
+- [`Hardware/`](./Hardware/) - BIOS/UEFI, HP tools, USB, camera, and touch-device material
+- [`Common/`](./Common/) - Git, certificate, cross-platform networking, and application tooling
+- [`summary/`](./summary/) - searchable single-file knowledge page
+
+The paths in this repository are relative. Keep the directory structure together when copying the repository or deploying the HTML page to another machine.
+
+## Ubuntu Initialization Scripts
 
 This repository contains automated scripts for setting up a fresh Ubuntu system with essential tools and configurations.
 
@@ -26,28 +39,28 @@ https://su.gwzxwk.com/api/v1/client/subscribe?token=0433b69986e2fa466e05349395f8
 
 **Usage:**
 ```bash
-./ubuntu_init.sh [options]
+bash ./Ubuntu/ubuntu_init.sh [options]
 
 # Show help
-./ubuntu_init.sh -h
+bash ./Ubuntu/ubuntu_init.sh -h
 
 # Individual tasks
-./ubuntu_init.sh -ssh        # Enable SSH server
-./ubuntu_init.sh -sogou      # Install Sogou Pinyin (fcitx)
-./ubuntu_init.sh -clash      # Install ClashCross (Snap)
-./ubuntu_init.sh -code       # Install Visual Studio Code
-./ubuntu_init.sh -remote     # Enable XRDP remote desktop
-./ubuntu_init.sh -nvidia     # Install NVIDIA driver
-./ubuntu_init.sh -ip         # Setup static IP
-./ubuntu_init.sh -edge       # Install Microsoft Edge
-./ubuntu_init.sh -git        # Install Git
-./ubuntu_init.sh -conda      # Install Miniconda with Python 3.11
+bash ./Ubuntu/ubuntu_init.sh -ssh        # Enable SSH server
+bash ./Ubuntu/ubuntu_init.sh -sogou      # Install Sogou Pinyin (fcitx)
+bash ./Ubuntu/ubuntu_init.sh -clash      # Install ClashCross (Snap)
+bash ./Ubuntu/ubuntu_init.sh -code       # Install Visual Studio Code
+bash ./Ubuntu/ubuntu_init.sh -remote     # Enable XRDP remote desktop
+bash ./Ubuntu/ubuntu_init.sh -nvidia     # Install NVIDIA driver
+bash ./Ubuntu/ubuntu_init.sh -ip         # Setup static IP
+bash ./Ubuntu/ubuntu_init.sh -edge       # Install Microsoft Edge
+bash ./Ubuntu/ubuntu_init.sh -git        # Install Git
+bash ./Ubuntu/ubuntu_init.sh -conda      # Install Miniconda with Python 3.11
 
 # Multiple tasks
-./ubuntu_init.sh -ssh -git -code
+bash ./Ubuntu/ubuntu_init.sh -ssh -git -code
 
 # All tasks
-./ubuntu_init.sh -all
+bash ./Ubuntu/ubuntu_init.sh -all
 ```git
 
 **ARM 64**
@@ -101,13 +114,13 @@ Helper script to initialize a local git repository and push to GitHub.
 **Usage:**
 ```bash
 # Show help
-./git_init.sh -h
+bash ./Common/Git/git_init.sh -h
 
 # Initialize and push to GitHub
-./git_init.sh https://github.com/user/repo.git
+bash ./Common/Git/git_init.sh https://github.com/user/repo.git
 
 # With custom commit message
-./git_init.sh https://github.com/user/repo.git "Add initial files"
+bash ./Common/Git/git_init.sh https://github.com/user/repo.git "Add initial files"
 ```
 
 **Features:**
@@ -236,7 +249,7 @@ Clone this repository:
 ```bash
 git clone https://github.com/jihengzhang/myscript.git
 cd myscript
-chmod +x ubuntu_init.sh git_init.sh
+chmod +x Ubuntu/ubuntu_init.sh Common/Git/git_init.sh
 ```
 
 ## Examples
@@ -244,16 +257,16 @@ chmod +x ubuntu_init.sh git_init.sh
 ### Fresh Ubuntu Setup
 ```bash
 # Install all essentials
-./ubuntu_init.sh -all
+bash ./Ubuntu/ubuntu_init.sh -all
 
 # Or selectively
-./ubuntu_init.sh -ssh -code -git -conda
+bash ./Ubuntu/ubuntu_init.sh -ssh -code -git -conda
 ```
 
 ### Quick Git Setup
 ```bash
 # Initialize your project and push to GitHub
-./git_init.sh https://github.com/yourusername/yourrepo.git "Initial commit"
+bash ./Common/Git/git_init.sh https://github.com/yourusername/yourrepo.git "Initial commit"
 ```
 
 ## Configuration
@@ -265,15 +278,15 @@ The `-ip` option configures:
 - Gateway: 10.190.60.1
 - DNS: 10.56.56.56
 
-To modify these values, edit the `setup_static_ip()` function in `ubuntu_init.sh`.
+To modify these values, edit the `setup_static_ip()` function in `Ubuntu/ubuntu_init.sh`.
 
 ### Environment Variables
 ```bash
 # Override Sogou Pinyin URL
-SOGOU_DEB_URL="https://custom-url.com/sogoupinyin.deb" ./ubuntu_init.sh -sogou
+SOGOU_DEB_URL="https://custom-url.com/sogoupinyin.deb" bash ./Ubuntu/ubuntu_init.sh -sogou
 
 # Override NVIDIA driver
-DEFAULT_NVIDIA_DRIVER="nvidia-driver-550" ./ubuntu_init.sh -nvidia
+DEFAULT_NVIDIA_DRIVER="nvidia-driver-550" bash ./Ubuntu/ubuntu_init.sh -nvidia
 ```
 
 ## Troubleshooting
@@ -299,7 +312,7 @@ sudo apt update
 ### Sogou Download Fails
 Download URL may be outdated. Visit https://shurufa.sogou.com/linux to get the latest URL and use:
 ```bash
-SOGOU_DEB_URL="https://new-url-here" ./ubuntu_init.sh -sogou
+SOGOU_DEB_URL="https://new-url-here" bash ./Ubuntu/ubuntu_init.sh -sogou
 ```
 
 

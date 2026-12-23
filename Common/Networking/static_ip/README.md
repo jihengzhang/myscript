@@ -13,7 +13,7 @@ Ubuntu 当前使用 Netplan 和 NetworkManager。SLES 15 SP6 通常使用 wicked
 SLES 使用 YaST 的 Network Settings 配置静态地址、网关和 DNS；网络变更前
 应确保有本机或带外控制台，以便连接中断时恢复。
 
-企业 CA 可使用 `../installCA/install-ca.sh`，它会根据系统选择证书目录，
+企业 CA 可使用 `../../Certificates/installCA/install-ca.sh`，它会根据系统选择证书目录，
 显示指纹并要求确认。应先与公司 IT 核对指纹；不应信任未知证书。
 
 ---
