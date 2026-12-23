@@ -26,7 +26,7 @@
       <div id="noResults" class="no-results"><h2>未找到相关内容</h2><p>尝试更简短的关键词；可到<a href="index.html">首页全站搜索</a>。</p></div>
       <section id="home-server" class="section searchable">
   <div class="section-head"><h2><span class="section-no">20</span> 家庭服务器：个人知识库、Web 与文件服务</h2><span class="meta">HP Z8 G4 · Ubuntu Desktop</span></div>
-  <div class="success"><strong>可以搭建。</strong>Ubuntu 桌面版同样能运行 Nginx、Samba 和 VPN，不需要重装 Server。建议先完成局域网服务，再增加私有 VPN；只有确实需要公开网站时才做公网端口映射。以下为部署操作指南，尚未在你的工作站或光猫上执行。</div>
+  <div class="success"><strong>本机服务已部署。</strong>Ubuntu Desktop 上的 Docker Nginx 已提供 HTTPS 知识库与受认证媒体目录；OpenSSH 提供 SFTP。Docker 和容器已配置开机启动机制。<code>www.bjmxai.com</code> 已加入站点配置，但本机 DNS 查询尚未解析，公网 DNS、路由转发与受信任证书仍需单独完成。</div>
   <h3 id="home-topology">20.01 当前家庭网络拓扑：先确认链路，再部署服务</h3>
   <figure style="margin: 1rem 0;">
     <a href="home-network.svg"><img src="home-network.svg" alt="光猫 10.10.10.1/24 连接 TP-LINK 8850 WAN 10.10.10.194/24；8850 LAN 为 192.168.0.1/24。文件服务器 192.168.0.100 连接主路由，Ubuntu Z8 G4 192.168.0.114 通过 8818 扩展节点有线接入。" style="display: block; width: 100%; height: auto;"></a>
@@ -38,7 +38,7 @@
       <tr><td>光猫 / 天翼网关</td><td>ZTE ZXHN F7615TV3；管理地址 <code>10.10.10.1</code>，掩码 <code>255.255.255.0</code>，DHCP 范围 <code>10.10.10.2–254</code>；WAN IPv4 为 <code>124.126.174.135</code>，WAN IPv6 为 <code style="overflow-wrap: anywhere;">240e:306:2000:58ae:a9a:c7ff:fe20:14fd</code>。</td><td>你说明其中一个 IP 固定，但尚未确认是哪一个；核实公网 IPv4 是否与外部出口一致，以及运营商是否限制入站。截图中的 WAN IPv6 属于光猫，不能当成工作站 IPv6。</td></tr>
       <tr><td>TP-LINK 主路由 8850</td><td>TL-XDR3050 易展版；WAN 自动获取地址 <code>10.10.10.194/24</code>，WAN 网关 / 主 DNS 为 <code>10.10.10.1</code>；LAN 地址 <code>192.168.0.1/24</code>，LAN IP 设置为“自动（推荐）”。</td><td>WAN 与 LAN 属于不同网段，按两级路由、常见双重 NAT 方案规划；还需检查 NAT / 转发策略、WAN DHCP 预留和两台服务器的 DHCP 预留。截图没有证明这些预留已设置。</td></tr>
       <tr><td>TP-LINK 节点 8818</td><td>拓扑图位于 8850 下方，看起来通过无线易展上联；Z8 G4 在其下有线连接。</td><td>是否为同一 LAN 的 Mesh / AP 桥接节点。拓扑层级不等于 IP 路由层级；不要先给它配置第三层端口映射。</td></tr>
-      <tr><td>Web / 知识库主机</td><td>HP Z8 G4，Ubuntu Desktop；当前地址 <code>192.168.0.114</code>，有线连接；所在路由器的 LAN 网关已确认是 <code>192.168.0.1/24</code>。</td><td>仍需用 ip route / ip addr 验证主机实际采用该网关与 /24 掩码，检查地址预留及休眠；Nginx 尚未部署验证。</td></tr>
+      <tr><td>Web / 知识库主机</td><td>HP Z8 G4，Ubuntu Desktop；当前地址 <code>192.168.0.114</code>，有线连接；Docker Nginx HTTPS 绑定 TCP 443，主页和媒体目录都需 Basic Auth。</td><td>确认 DHCP 预留与休眠设置；域名 DNS 尚未解析，公网访问和可信证书未验收。</td></tr>
       <tr><td>独立文件服务器</td><td><code>192.168.0.100</code>；12.1 英寸 AIOC，连接 4 TB USB 硬盘盒；截图显示有线接入主路由。</td><td>操作系统、SMB / SFTP 等共享协议、磁盘挂载与备份情况。USB 硬盘盒本身不是网络服务器，服务运行在 AIOC 上。</td></tr>
     </tbody>
   </table>
@@ -250,12 +250,14 @@ tailscale serve status
   <p>使用 Serve 输出的 <code>https://机器名.tailnet名.ts.net/summary/</code>，只有被允许的 tailnet 客户端可访问。<strong>不要启用 Funnel</strong>，它是公网发布而非私有访问。Serve 的 HTTPS 证书名可能进入公开证书透明度日志，不要用敏感信息命名机器。详见 <a href="https://tailscale.com/kb/1242/tailscale-serve">Serve 文档</a>。</p>
 
   <h3>20.09 可选：固定公网 IP + 域名 + HTTPS 网站</h3>
+  <p>本机 Nginx 已配置 <code>www.bjmxai.com</code>，但当前执行主机的 DNS 查询无结果，尚未完成域名指向。域名没有解析前，外网浏览器无法到达本机；本机自签证书也不会被公网浏览器信任。</p>
   <ol>
-    <li>确认是公网地址、运营商允许入站服务，了解当地/运营商关于自建网站、备案及家宽服务的要求；不要假定固定 IP 就允许商业或公开托管。</li>
-    <li>注册域名，A 记录指向公网 IPv4。只有 IPv6 路由、防火墙、证书与访问都通过测试时才添加 AAAA，错误 AAAA 会造成部分客户端连接失败。</li>
-    <li>按第 20.01 节的两级映射计划，光猫将 TCP 80/443 映射到已预留的 <code>10.10.10.194</code>，8850 再映射到已预留的 <code>192.168.0.114</code> 的同端口；不能在光猫直接填写下级工作站。先验证实际 NAT / 转发策略；公网只开 Web 端口，不给 AIOC 映射 SMB。</li>
-    <li>先发布脱敏后的站点，将 Nginx server_name 改为实际域名；检查 UFW 后允许 TCP 80/443。公共站与私人知识库最好使用独立域名/站点与目录。</li>
-    <li>用 Certbot 配置 TLS，确认访问会跳转 HTTPS；知识库若含私人内容，在首次公网开放前先配置认证。</li>
+    <li>确认是公网地址、运营商允许入站服务，了解当地/运营商关于自建网站、备案及家宽服务的要求；不要假定固定 IP 就允许商业或公开托管。用当前公网查询结果与光猫 WAN 地址交叉核对，勿直接照抄旧地址。</li>
+    <li>在域名 DNS 管理处添加 <code>www</code> 的 A 记录，指向当前核实的公网 IPv4。只有 IPv6 路由、防火墙、证书与访问都通过测试时才添加 AAAA；本机必须有可路由的全球 IPv6。</li>
+    <li>按第 20.01 节的两级映射计划，公网 TCP 443 经光猫转到 <code>10.10.10.194:443</code>，再由 8850 转到 <code>192.168.0.114:443</code>；不能在光猫直接填写下级工作站。当前服务仅绑定 LAN 地址，不会自行建立路由转发。</li>
+    <li>用 DNS-01（DNS 控制台添加 ACME TXT 记录）申请受信任证书；将完整链和私钥放入本机 Compose 挂载的 <code>Common/Applications/home-server/certs/server.crt</code> 与 <code>server.key</code>，并限制私钥权限。当前自签证书仅供受控测试。</li>
+    <li>当前主机目录仍包含家庭地址和网络拓扑；知识库主页已启用 Basic Auth。保持认证，不要在脱敏审核前改为匿名公开。SFTP/SSH 22、SMB 445 均不要做公网转发。</li>
+    <li>证书换成受信任证书后，从外部蜂窝网络验证域名与 TLS；域名 DNS 尚未解析时先完成 DNS 配置，不要把 HTTP 访问失败当成 Nginx 故障。</li>
   </ol>
   <div class="command"><pre><code># 先创建密码文件（交互输入，不把密码写进命令历史）
 sudo htpasswd -c /etc/nginx/knowledge.htpasswd kbreader
@@ -265,7 +267,7 @@ sudo chmod 0640 /etc/nginx/knowledge.htpasswd
 # 把下列两行加入 knowledge 站点的 location / 内，保护所有静态资源
 auth_basic "Private knowledge base";
 auth_basic_user_file /etc/nginx/knowledge.htpasswd;</code></pre></div>
-  <p>密码文件已存在时添加用户不要用 <code>-c</code>，它会覆盖已有账户。下面的 kb.example.com 是占位符，必须替换为自己控制的域名；先确保 DNS 和入站 80 可达。不要在 HTTP 上登录 Basic Auth。</p>
+  <p>密码文件已存在时添加用户不要用 <code>-c</code>，它会覆盖已有账户。当前实际域名为 <code>www.bjmxai.com</code>；上述旧版 Certbot-Nginx 命令只适用于主机上安装了 Nginx 的方案，不适用于当前 Docker Nginx。当前部署采用 DNS-01 后再安全替换证书文件。不要在 HTTP 上登录 Basic Auth。</p>
   <div class="command"><pre><code>sudo nginx -t
 # 通过后 reload
 sudo systemctl reload nginx
@@ -337,6 +339,30 @@ sudo restic -r /media/backup/files-restic check
 sudo restic -r /media/backup/files-restic restore latest --target /srv/restore-files-test</code></pre></div>
   <p>实际数据路径不同则替换，AIOC 非 Ubuntu 则采用其系统支持的备份方式。备份仓库已存在时不重复 init。恢复先写独立测试目录，不直接覆盖运行中的服务；备份还需涵盖实际应用数据库、必要的账号/权限信息及 Samba 凭据恢复流程。计划任务使用受保护的密码文件，并确保备份盘未挂载时任务失败，不静默写入根分区。</p>
   <div class="notice"><strong>第一阶段完成标准：</strong>内网知识库和受认证文件共享正常、全机重启后正常、备份已恢复验证。第二阶段才接入私有 VPN；公网发布属于第三阶段，可不启用。</div>
+  <h3>20.12 本机实际部署：HTTPS、systemd 开机启动与 www.bjmxai.com</h3>
+  <p>以下是当前 Z8 G4 上的实际实施步骤，配置位于仓库 <code>Common/Applications/home-server/</code>。Web 服务仅绑定 <code>192.168.0.114:443</code>，静态内容只发布 <code>summary/</code>；SFTP 复用系统 OpenSSH TCP 22，媒体路径为 <code>/srv/myscript-media</code>。主页与媒体目录都要求 HTTP Basic Auth，避免匿名访问本章中的家庭网络资料。</p>
+  <div class="command"><pre><code># 在仓库根目录执行
+cd Common/Applications/home-server
+./deploy.sh
+
+# 安装并启用 systemd unit；此步需要 sudo 权限
+./install-systemd-service.sh
+
+# 检查 Docker 与服务均配置为开机启动
+systemctl is-enabled docker myscript-home-server.service
+systemctl status myscript-home-server.service --no-pager
+docker compose ps
+curl -kfsS https://192.168.0.114/health</code></pre></div>
+  <p><code>myscript-home-server.service</code> 安装后会在 Docker 启动后执行 <code>docker compose up -d knowledge-web</code>；Compose 的 <code>restart: unless-stopped</code> 在 Docker daemon 启动后负责容器故障恢复。当前 Docker 已启用、容器 restart policy 已验证；安装专用 unit 时系统要求 sudo 密码，尚需在本机运行上面的安装脚本并输入密码。需要停止服务时使用 <code>sudo systemctl stop myscript-home-server</code>；开机自启由 <code>systemctl enable</code> 控制。</p>
+  <div class="notice"><strong>当前域名状态：</strong><code>www.bjmxai.com</code> 已配置为 Nginx server_name，并写入本机证书 SAN；但 2026-12-24 本机 DNS 查询未解析，因此现在还不能通过域名访问。当前自签证书会有浏览器信任警告，不是公网正式证书。</div>
+  <ol>
+    <li>在域名 DNS 管理处将 <code>www</code> 的 A 记录指向当前核实的公网 IPv4。先用 <code>curl -4 https://api.ipify.org</code> 查询出口，并与光猫 WAN 地址比较；若地址不一致，可能有 CGNAT 或上游 NAT，不能仅靠 DNS 解决。</li>
+    <li>域名 DNS 生效后，若确认允许公网访问并通过内容审查，再由光猫将 TCP 443 转到下级路由器 WAN <code>10.10.10.194:443</code>，由 8850 再转到 <code>192.168.0.114:443</code>。当前没有修改路由器转发。不要映射 SSH/SFTP 22 或 SMB 445。</li>
+    <li>申请可信证书可用 DNS-01：在服务器安装 Certbot，执行交互式 <code>sudo certbot certonly --manual --preferred-challenges dns -d www.bjmxai.com</code>，按提示在 DNS 中创建 ACME TXT 记录并等待验证成功。手动 DNS-01 续期也需更新 TXT；要无人值守续期应使用 DNS 提供商的官方 Certbot 插件与受保护的 API 凭据。</li>
+    <li>成功签发后，将 Certbot 的 <code>fullchain.pem</code> 和 <code>privkey.pem</code> 分别安全复制为 <code>Common/Applications/home-server/certs/server.crt</code> 与 <code>server.key</code>，设置私钥权限 <code>600</code>，再执行 <code>docker compose restart knowledge-web</code>。不要提交私钥。</li>
+    <li>用手机蜂窝网络访问 <code>https://www.bjmxai.com/</code>，确认有效证书、需要登录、主页加载正常；同时确认 <code>/media/</code> 未认证返回 401，认证后可浏览媒体。家中 Wi-Fi 失败但蜂窝网络成功时检查路由器是否支持 NAT loopback。</li>
+  </ol>
+  <p>本机部署记录和凭据位置见 <code>Common/Applications/home-server/README.md</code>；Web 密码在该目录权限为 <code>600</code> 的 <code>.env</code> 中，用户为 <code>media</code>。当前 SFTP 登录仍使用已有 SSH 账户，不是隔离用户；如需给家人单独账户，应另行配置受限 SFTP 用户后再授权。</p>
 </section>
       <footer class="meta" style="padding:2rem 0 0"><a href="index.html">返回知识库首页</a> · 多页静态网站 · 保留目录结构即可离线查看或部署。</footer>
     </main>

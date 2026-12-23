@@ -1,0 +1,5 @@
+.env
+certs/*.key
+certs/*.crt
+certs/openssl.cnf
+.htpasswd

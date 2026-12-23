@@ -16,8 +16,10 @@ record in the search index so homepage search remains consistent.
 
 See the [home server guide](./summary/home-server.html) for Ubuntu/Nginx,
 authenticated Samba sharing, private VPN access, optional public HTTPS, and
-backup/restore steps. Publish only reviewed material; do not expose the entire
-Git repository or private file storage as the web root.
+backup/restore steps. The local HTTPS knowledge-base and SFTP media deployment
+runbook is in [`Common/Applications/home-server/README.md`](./Common/Applications/home-server/README.md).
+Publish only reviewed material; do not expose the entire Git repository or
+private file storage as the web root.
 
 The paths in this repository are relative. Keep the directory structure together when copying the repository or deploying the HTML page to another machine.
 
