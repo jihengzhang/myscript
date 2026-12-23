@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="系统工程师个人知识库：系统、网络、脚本与家庭服务器。">
-  <title>13 Windows、Office 与中文环境</title>
+  <title>07 Windows、Office 与中文环境</title>
   <link rel="stylesheet" href="styles.css">
   <script src="search-index.js" defer></script>
   <script src="app.js" defer></script>
@@ -13,7 +13,7 @@
   <div class="layout">
     <aside class="sidebar" aria-label="页面导航">
       <div class="brand"><span class="brand-icon">#</span><span>个人知识库</span></div>
-      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="quick.html">01 值班速查</a><a href="matrix.html">02 系统与工具矩阵</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="install.html">04 系统安装清单</a><a href="hp-bios.html">05 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">06 Ubuntu 初始化与配置</a><a href="sles.html">07 SLES / SUSE 配置</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="windows.html">13 Windows、Office 与中文环境</a><a href="remote.html">14 SSH、Git、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="hardware.html">16 USB、HID 与硬件测试</a><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a><a href="scripts.html">18 执行脚本索引</a><a href="sources.html">19 README 与原始资料索引</a><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></nav>
+      <nav class="nav-group"><a href="index.html">⌂ 知识库首页</a><a href="matrix.html">01 系统与工具矩阵</a><a href="install.html">02 系统安装清单</a><a href="boot.html">03 系统启动：BIOS、UEFI、GPT、MBR</a><a href="hp-bios.html">04 HP Linux UEFI BIOS 更新</a><a href="ubuntu.html">05 Ubuntu 初始化与配置</a><a href="sles.html">06 SLES / SUSE 配置</a><a href="windows.html">07 Windows、Office 与中文环境</a><a href="windriver.html">08 Wind River Linux / Yocto</a><a href="network.html">09 网络故障排查</a><a href="wifi.html">10 Wi-Fi 驱动与离线包</a><a href="vpn.html">11 VPN、代理与企业 CA</a><a href="desktop.html">12 Linux 输入法与桌面</a><a href="hardware.html">13 USB、HID 与硬件测试</a><a href="remote.html">14 SSH、Git、XRDP 与 VNC</a><a href="developer.html">15 开发环境与终端</a><a href="quick.html">16 值班速查</a><a href="scripts.html">17 执行脚本索引</a><a href="sources.html">18 README 与原始资料索引</a><a href="home-server.html">19 家庭服务器：个人知识库、Web 与文件服务</a><a href="xiaozhi.html">20 小智 ESP32 Docker 服务</a></nav>
     </aside>
     <main>
       <div class="topbar">
@@ -25,10 +25,10 @@
       </div>
       <div id="noResults" class="no-results"><h2>未找到相关内容</h2><p>尝试更简短的关键词；可到<a href="index.html">首页全站搜索</a>。</p></div>
       <section id="windows" class="section searchable">
-        <div class="section-head"><h2><span class="section-no">13</span> Windows、Office 与中文环境</h2><span class="meta">使用组织授权的正规激活方式</span></div>
+        <div class="section-head"><h2><span class="section-no">07</span> Windows、Office 与中文环境</h2><span class="meta">使用组织授权的正规激活方式</span></div>
         <div class="grid-2">
           <div class="card">
-            <h3>13.01 中文乱码修复</h3>
+            <h3>07.01 中文乱码修复</h3>
             <p><a href="../Windows/correct_language_issue.ps1">correct_language_issue.ps1</a> 将系统 locale、区域和 UI override 设置为 <code>zh-CN</code>，GeoID 设为中国；必须以管理员运行并重启。</p>
             <div class="command"><pre><code># 管理员 PowerShell
 .\Windows\correct_language_issue.ps1
@@ -36,7 +36,7 @@ Get-WinSystemLocale
 Get-Culture</code></pre></div>
           </div>
           <div class="card">
-            <h3>13.02 系统完整性</h3>
+            <h3>07.02 系统完整性</h3>
             <div class="command"><pre><code># 管理员 PowerShell
 dism /online /cleanup-image /scanhealth
 dism /online /cleanup-image /restorehealth
@@ -46,7 +46,7 @@ Get-WinEvent -FilterHashtable @{
 } -MaxEvents 50</code></pre></div>
           </div>
         </div>
-        <h3>13.03 Windows 正版激活状态检查</h3>
+        <h3>07.03 Windows 正版激活状态检查</h3>
         <div class="command"><pre><code># 只读状态
 slmgr /dli
 slmgr /dlv
@@ -54,7 +54,7 @@ slmgr /xpr
 
 # 已连接组织激活服务且已配置许可时
 slmgr /ato</code></pre></div>
-        <h3>13.04 Microsoft Office 正版激活状态检查</h3>
+        <h3>07.04 Microsoft Office 正版激活状态检查</h3>
         <div class="command"><pre><code># 先进入 Microsoft Office 根目录（示例路径随 Click-to-Run 版本变化）
 cscript ospp.vbs /dstatus
 cscript ospp.vbs /act</code></pre></div>

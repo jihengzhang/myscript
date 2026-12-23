@@ -77,6 +77,11 @@
         }
       }
     });
+    if (home) {
+      document.querySelectorAll('.index-stage').forEach((stage) => {
+        stage.classList.toggle('hidden', !stage.querySelector('.searchable:not(.hidden)'));
+      });
+    }
     noResults.classList.toggle('visible', Boolean(query) && matches === 0);
     count.textContent = home
       ? (query ? '找到 ' + matches + ' / ' + sections.length + ' 个章节' : '全部 ' + sections.length + ' 个章节')

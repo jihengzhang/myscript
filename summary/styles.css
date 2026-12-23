@@ -229,6 +229,13 @@
     }
     .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .index-stage { margin-top: 24px; }
+    .index-stage + .index-stage {
+      margin-top: 26px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+    }
+    .index-stage > h3 { margin: 0 0 12px; color: #30343b; font-size: 1rem; }
     .card {
       padding: 15px 16px;
       background: #fff;
@@ -320,5 +327,121 @@
       main { width: auto; padding: 0; }
       .hero, .section { break-inside: avoid; box-shadow: none; }
       .command, pre { background: #f4f4f4; color: #111; }
+    }
+
+    .chapter-group {
+      margin: 22px 0;
+      padding: 20px 22px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+      scroll-margin-top: 82px;
+    }
+    .chapter-group > h3 {
+      margin: 0 0 16px;
+      padding-bottom: 12px;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      font-size: 1.15rem;
+    }
+    .chapter-group [id] { scroll-margin-top: 82px; }
+    .chapter-topic {
+      margin: 16px 0;
+      padding: 16px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      scroll-margin-top: 82px;
+    }
+    .chapter-topic > h4 {
+      margin: 0 0 12px;
+      color: var(--accent);
+      font-size: 1.05rem;
+    }
+    .uefi-summary-header {
+      margin: 0 0 18px;
+      padding: 24px;
+      color: #fff;
+      background: linear-gradient(120deg, #142b68, #2856c7 65%, #178da2);
+      border-radius: 10px;
+    }
+    .uefi-summary-header .uefi-summary-hero {
+      margin: 0;
+      padding: 0;
+      color: inherit;
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+    }
+    .uefi-summary-header h4 { color: #fff; font-size: 1.5rem; }
+    .uefi-summary-header .subtitle { color: #dfe8ff; }
+    .uefi-summary-header .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .uefi-summary-header .badge {
+      padding: 3px 9px;
+      color: #fff;
+      background: rgba(255, 255, 255, .12);
+      border-color: rgba(255, 255, 255, .35);
+    }
+    .uefi-summary-toc { align-items: center; margin: 0 0 16px; }
+    .uefi-summary-toc strong { flex-basis: 100%; }
+    .uefi-summary-toc a { flex: 0 1 auto; }
+    .uefi-content .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .uefi-content .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .uefi-content .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 18px 0; }
+    .uefi-content .flow div {
+      position: relative;
+      padding: 12px 8px;
+      text-align: center;
+      background: #f7f9ff;
+      border: 1px solid #b9c8e6;
+      border-radius: 8px;
+    }
+    .uefi-content .flow div:not(:last-child)::after {
+      position: absolute;
+      top: 22px;
+      right: -10px;
+      z-index: 1;
+      color: #2856c7;
+      content: "→";
+      font-weight: 700;
+    }
+    .uefi-content .green, .uefi-content .note, .uefi-content .tip {
+      margin: 12px 0;
+      padding: 12px 14px;
+      border-left: 4px solid #2856c7;
+      border-radius: 7px;
+      background: #edf3ff;
+    }
+    .uefi-content .note { border-color: #20a3b7; background: #dff7ff; }
+    .uefi-content .tip { border-color: #258f50; background: #dff5e6; }
+    .uefi-content .green { border-color: #258f50; background: #dff5e6; }
+    .uefi-content pre {
+      position: relative;
+      background: var(--code);
+      border-radius: 7px;
+    }
+    .uefi-content img { display: block; max-width: 100%; height: auto; }
+    .uefi-content figure { margin: 18px 0; }
+    .uefi-content figcaption { margin-top: 8px; color: #626970; font-size: .85rem; }
+    .uefi-content .quiz button {
+      margin: 5px 5px 5px 0;
+      padding: 8px 12px;
+      color: #202124;
+      background: #fff;
+      border: 1px solid #bdc9de;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .uefi-content .quiz button.correct { background: #dff5e6; border-color: #2d9d57; }
+    .uefi-content .quiz button.wrong { background: #fde3e3; border-color: #d25a5a; }
+    @media (max-width: 880px) {
+      .uefi-content .grid, .uefi-content .grid3 { grid-template-columns: 1fr; }
+      .uefi-content .flow { grid-template-columns: 1fr; }
+      .uefi-content .flow div:not(:last-child)::after {
+        top: calc(100% - 7px);
+        right: calc(50% - 4px);
+        content: "↓";
+      }
     }
   
