@@ -28,7 +28,7 @@
   <div class="eyebrow">Personal engineering knowledge base</div>
   <h1>个人知识库 · 系统与家庭服务器</h1>
   <p>20 个独立章节，持续扩充。顶部搜索覆盖所有章节正文与命令；每页保留本页搜索、复制命令和统一导航。</p>
-  <div class="quick-links"><a href="home-server.html">家庭服务器搭建</a><a href="boot.html">启动盘识别</a><a href="scripts.html">脚本索引</a></div>
+  <div class="quick-links"><a href="home-server.html">家庭服务器搭建</a><a href="home-server.html#home-topology">家庭网络拓扑</a><a href="boot.html">启动盘识别</a><a href="scripts.html">脚本索引</a></div>
   <div class="notice">离线查看请保留整个项目结构；部署时以经过审查的发布目录为 Web 根目录，入口为 <code>/summary/</code>。不要直接公开整个 Git 仓库或私人文件。</div>
 </header>
 <section class="section"><h2>全部主题</h2><p class="meta">点击卡片进入独立页面，搜索结果会显示匹配正文摘要。</p><div class="grid-2"><article class="card searchable" data-record="quick"><h3><a href="quick.html">01 值班速查</a></h3><p class="search-excerpt">01 值班速查 先只读诊断，再变更 系统识别 uname -a cat /etc/os-release uname -m uptime df -h 网络四层检查 ip -br link ip addr show ip route show resolvectl…</p><a href="quick.html">打开章节 →</a></article>
@@ -50,7 +50,7 @@
 <article class="card searchable" data-record="xiaozhi"><h3><a href="xiaozhi.html">17 小智 ESP32 Docker 服务</a></h3><p class="search-excerpt">17 小智 ESP32 Docker 服务 8000 WebSocket / 8003 HTTP deploy_simple_server.sh 准备 Docker Compose、配置和 SenseVoiceSmall 模型；部署目录默认位于 $HOME/A…</p><a href="xiaozhi.html">打开章节 →</a></article>
 <article class="card searchable" data-record="scripts"><h3><a href="scripts.html">18 执行脚本索引</a></h3><p class="search-excerpt">18 执行脚本索引 点击文件，浏览器按类型打开或下载 脚本 平台 / 用途 执行提示 ubuntu_init.sh Ubuntu 初始化 bash Ubuntu/ubuntu_init.sh -h ；逐项执行。 Install-remote.sh Ubuntu…</p><a href="scripts.html">打开章节 →</a></article>
 <article class="card searchable" data-record="sources"><h3><a href="sources.html">19 README 与原始资料索引</a></h3><p class="search-excerpt">19 README 与原始资料索引 知识来源与证据边界 本页已汇总当前目录及其子目录中找到的 README/Readme 文档；点击以下链接可查看原文。 README README.md README_HP.md set_static_ip/README.md…</p><a href="sources.html">打开章节 →</a></article>
-<article class="card searchable" data-record="home-server"><h3><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></h3><p class="search-excerpt">20 家庭服务器：个人知识库、Web 与文件服务 HP Z8 G4 · Ubuntu Desktop 可以搭建。 Ubuntu 桌面版同样能运行 Nginx、Samba 和 VPN，不需要重装 Server。建议先完成局域网服务，再增加私有 VPN；只有确实需…</p><a href="home-server.html">打开章节 →</a></article></div></section>
+<article class="card searchable" data-record="home-server"><h3><a href="home-server.html">20 家庭服务器：个人知识库、Web 与文件服务</a></h3><p class="search-excerpt">实际家庭拓扑：光猫 10.10.10.1 → TP-LINK 8850 / 8818；Z8 G4（192.168.0.114）提供知识网站，AIOC（192.168.0.100）+ 4 TB USB 盘提供文件服务。包括双重 NAT 条件、私有 VPN、HTTPS 与分主机备份。</p><a href="home-server.html">打开章节 →</a></article></div></section>
       <footer class="meta" style="padding:2rem 0 0"><a href="index.html">返回知识库首页</a> · 多页静态网站 · 保留目录结构即可离线查看或部署。</footer>
     </main>
   </div>

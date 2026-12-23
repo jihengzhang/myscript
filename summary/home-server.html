@@ -27,11 +27,58 @@
       <section id="home-server" class="section searchable">
   <div class="section-head"><h2><span class="section-no">20</span> 家庭服务器：个人知识库、Web 与文件服务</h2><span class="meta">HP Z8 G4 · Ubuntu Desktop</span></div>
   <div class="success"><strong>可以搭建。</strong>Ubuntu 桌面版同样能运行 Nginx、Samba 和 VPN，不需要重装 Server。建议先完成局域网服务，再增加私有 VPN；只有确实需要公开网站时才做公网端口映射。以下为部署操作指南，尚未在你的工作站或光猫上执行。</div>
+  <h3 id="home-topology">0. 当前家庭网络拓扑：先确认链路，再部署服务</h3>
+  <figure style="margin: 1rem 0;">
+    <a href="home-network.svg"><img src="home-network.svg" alt="光猫 10.10.10.1/24 连接 TP-LINK 8850 WAN 10.10.10.194/24；8850 LAN 为 192.168.0.1/24。文件服务器 192.168.0.100 连接主路由，Ubuntu Z8 G4 192.168.0.114 通过 8818 扩展节点有线接入。" style="display: block; width: 100%; height: auto;"></a>
+    <figcaption>点击可单独打开矢量图。图按用户提供的管理页截图整理，不代表已登录设备或验证连通性；此页、SVG 和全站搜索索引包含家庭网络地址，公开发布前须一并脱敏或限制访问，不附带设备序列号及原始管理页截图。</figcaption>
+  </figure>
+  <table>
+    <thead><tr><th>设备 / 链路</th><th>已知事实</th><th>仍需核实</th></tr></thead>
+    <tbody>
+      <tr><td>光猫 / 天翼网关</td><td>ZTE ZXHN F7615TV3；管理地址 <code>10.10.10.1</code>，掩码 <code>255.255.255.0</code>，DHCP 范围 <code>10.10.10.2–254</code>；WAN IPv4 为 <code>124.126.174.135</code>，WAN IPv6 为 <code style="overflow-wrap: anywhere;">240e:306:2000:58ae:a9a:c7ff:fe20:14fd</code>。</td><td>你说明其中一个 IP 固定，但尚未确认是哪一个；核实公网 IPv4 是否与外部出口一致，以及运营商是否限制入站。截图中的 WAN IPv6 属于光猫，不能当成工作站 IPv6。</td></tr>
+      <tr><td>TP-LINK 主路由 8850</td><td>TL-XDR3050 易展版；WAN 自动获取地址 <code>10.10.10.194/24</code>，WAN 网关 / 主 DNS 为 <code>10.10.10.1</code>；LAN 地址 <code>192.168.0.1/24</code>，LAN IP 设置为“自动（推荐）”。</td><td>WAN 与 LAN 属于不同网段，按两级路由、常见双重 NAT 方案规划；还需检查 NAT / 转发策略、WAN DHCP 预留和两台服务器的 DHCP 预留。截图没有证明这些预留已设置。</td></tr>
+      <tr><td>TP-LINK 节点 8818</td><td>拓扑图位于 8850 下方，看起来通过无线易展上联；Z8 G4 在其下有线连接。</td><td>是否为同一 LAN 的 Mesh / AP 桥接节点。拓扑层级不等于 IP 路由层级；不要先给它配置第三层端口映射。</td></tr>
+      <tr><td>Web / 知识库主机</td><td>HP Z8 G4，Ubuntu Desktop；当前地址 <code>192.168.0.114</code>，有线连接；所在路由器的 LAN 网关已确认是 <code>192.168.0.1/24</code>。</td><td>仍需用 ip route / ip addr 验证主机实际采用该网关与 /24 掩码，检查地址预留及休眠；Nginx 尚未部署验证。</td></tr>
+      <tr><td>独立文件服务器</td><td><code>192.168.0.100</code>；12.1 英寸 AIOC，连接 4 TB USB 硬盘盒；截图显示有线接入主路由。</td><td>操作系统、SMB / SFTP 等共享协议、磁盘挂载与备份情况。USB 硬盘盒本身不是网络服务器，服务运行在 AIOC 上。</td></tr>
+    </tbody>
+  </table>
+  <div class="warning"><strong>先保持现有网络不变。</strong>本章按两台服务器分工：Z8 G4（<code>192.168.0.114</code>）提供网页，AIOC（<code>192.168.0.100</code>）提供文件。8850 LAN 掩码已由截图确认为 <code>255.255.255.0</code>，因此下级网段为 <code>192.168.0.0/24</code>；执行防火墙规则前仍须保护现有管理连接。Samba 命令仅在 AIOC 确认运行 Ubuntu、且确实需要新建共享后执行，不在 Z8 G4 重复搭建文件服务。</div>
+  <h4>公网访问的路径与端口映射条件</h4>
+  <ul>
+    <li><strong>当前已确认两级路由网段，按双重 NAT 方案规划：</strong>在两台路由设备均启用 NAT 的条件下，HTTPS 路径为 <code>124.126.174.135:443 → 10.10.10.194:443 → 192.168.0.114:443</code>。光猫不能直接把目标填成下级网段的工作站，除非另有已验证的路由方案。截图确认了接口地址，但未验证入站转发成功。</li>
+    <li>光猫映射页中的“局域网 IP”填 <strong><code>10.10.10.194</code></strong>，服务协议 TCP，外部 / 内部端口均为 443；8850 再把 TCP 443 转发到 <code>192.168.0.114:443</code>。这里仅说明计划，不是现在就打开端口：先完成服务、HTTPS、认证和防火墙检查，并预留两段目标地址。</li>
+    <li><strong>当前不是把 8850 当普通 AP 的方案。</strong>若将来切换 AP / 桥接模式，会改变地址、DHCP 和访问路径，需要重新设计，而不是直接删掉一条映射。8818 若只是 Mesh 桥接扩展，不增加一层 NAT。</li>
+    <li><strong>IPv6 是另一条路径：</strong>需要 Z8 G4 自身的全球单播地址及可用的委派前缀；通常配置路由器与主机的 IPv6 入站防火墙，而不是照搬 IPv4 NAT。不要把光猫 WAN IPv6 配成指向工作站的 AAAA 记录。</li>
+    <li><strong>个人文件优先通过私有 VPN：</strong>在文件服务器本机运行 VPN，或另行配置受限的子网路由；只在 Z8 G4 安装 VPN 不会自动让远端访问 AIOC。不要映射公网 <code>445/139</code>、路由器管理页、RDP 或直接启用整机 DMZ。</li>
+    <li>固定公网 IPv4 一般不需要 DDNS；域名 A 记录仍可提供稳定的名称。DDNS 只更新名称与地址，不会自动打通 NAT 或入站防火墙。</li>
+  </ul>
+  <table>
+    <thead><tr><th>计划位置</th><th>协议 / 外部端口</th><th>目标 IP / 内部端口</th><th>前置条件</th></tr></thead>
+    <tbody>
+      <tr><td>光猫 → 8850</td><td>TCP / 443</td><td><code>10.10.10.194</code> / 443</td><td>光猫为 8850 的 WAN 地址做 DHCP 预留；公网入站允许。</td></tr>
+      <tr><td>8850 → Z8 G4</td><td>TCP / 443</td><td><code>192.168.0.114</code> / 443</td><td>工作站地址预留；Nginx HTTPS、认证及防火墙已验证。</td></tr>
+      <tr><td>可选 ACME HTTP-01</td><td>TCP / 80，两层对应转发</td><td><code>10.10.10.194:80 → 192.168.0.114:80</code></td><td>仅用于证书验证 / HTTPS 重定向，且运营商允许；不通过 HTTP 传输私人内容。</td></tr>
+      <tr><td>AIOC 文件共享</td><td>不做公网 SMB 映射</td><td><code>192.168.0.100</code></td><td>只允许内网或受限私有 VPN 访问。</td></tr>
+    </tbody>
+  </table>
+  <p><strong>自动获取 WAN 地址不等于固定地址。</strong><code>10.10.10.194</code> 来自光猫 DHCP，租约变化会令映射失效；在光猫按实际 WAN 网卡 MAC 做地址预留，不要直接把截图中的 TP-LINK LAN MAC 当作 WAN MAC。8850 的 LAN IP 也处于自动设置，若将来发生网段冲突或配置变化，应重新核对网关与映射。运营商固定公网 IP 与这两层内网地址预留是不同问题。</p>
+  <h4>下一步只做只读核实</h4>
+  <p>WAN / LAN 地址与掩码已由补充截图确认；接下来查看两级 DHCP 地址预留、NAT / 转发设置和 8818 易展节点模式。在 Ubuntu Z8 G4 本机执行下面的命令，不更改网络：</p>
+  <div class="command"><pre><code>ip -br addr
+ip route
+ip -6 addr show scope global
+ip -6 route
+
+# ICMP 可能被对端防火墙禁用；ping 失败不能单独证明主机离线
+ping -c 4 192.168.0.1
+ping -c 4 192.168.0.100
+ip neigh show 192.168.0.100</code></pre></div>
+  <p>正常情况下，工作站默认路由应指向 <code>192.168.0.1</code>，地址应为 <code>192.168.0.114/24</code>；不一致时先查 DHCP、手工配置或 VPN 路由，不直接修改。即使两台主机都显示 <code>192.168.0.x</code>，仍需检查 VLAN / 访客隔离和共享服务；邻居表与 ping 不能代替文件共享协议测试。本阶段不改变光猫桥接、DHCP、端口映射或防火墙，也不公开内部截图。</p>
   <h3>1. 先确认“固定 IP”到底是哪一种</h3>
   <table>
     <thead><tr><th>地址类型</th><th>判断方法</th><th>能否从互联网访问</th></tr></thead>
     <tbody>
-      <tr><td>工作站固定内网地址</td><td>例如 192.168.1.50；由路由器 DHCP 预留或本机配置。</td><td>不能直接访问；需要公网入口或 VPN。</td></tr>
+      <tr><td>服务器内网地址</td><td>Z8 G4 当前为 192.168.0.114，AIOC 当前为 192.168.0.100；仍需确认 DHCP 地址预留。</td><td>不能直接从公网访问；需要公网入口或 VPN。当前地址不等于已配置固定地址。</td></tr>
       <tr><td>固定公网 IPv4</td><td>运营商明确分配，路由器 WAN IPv4 与外部查询结果一致，且入站端口允许。</td><td>具备条件后可以端口映射；固定不代表所有端口都开放。</td></tr>
       <tr><td>CGNAT / 双重 NAT</td><td>WAN 是 100.64.0.0/10，或 10/8、172.16/12、192.168/16；或光猫与下级路由器都做 NAT。</td><td>CGNAT 通常不能自行映射公网 IPv4；双重 NAT 需处理两层转发。也可用支持 NAT 穿透/中继的私有 VPN。</td></tr>
       <tr><td>公网 IPv6</td><td>工作站有全球单播地址，运营商提供 IPv6，路由器防火墙允许对应入站。</td><td>可直接路由但仍需防火墙；远端也要有 IPv6。前缀可能变化，固定 IPv4 不等于固定 IPv6。</td></tr>
@@ -45,17 +92,17 @@ ip -6 route
 # 可选：向外部服务查询公网 IPv4（会向该服务发起请求）
 curl -4 https://api.ipify.org
 echo</code></pre></div>
-  <p>在光猫/路由器管理页查看 WAN、NAT、DHCP、端口映射和 IPv6 防火墙。普通交换机只转发局域网帧，不能代替路由器做公网 NAT。光猫可能同时承担路由功能；若没有管理权限，联系运营商确认公网地址及开放端口。不要直接改桥接模式：它可能影响拨号、IPTV、电话和现有上网。</p>
+  <p>这里 <code>10.10.10.194</code> 是你家光猫分配给下级路由器的私有 WAN 地址，不能单凭它判断运营商存在 CGNAT；应以光猫 WAN 的 <code>124.126.174.135</code> 与外部出口核对。普通交换机只转发局域网帧，不能代替路由器做公网 NAT。继续检查 NAT、DHCP 预留、端口映射和 IPv6 防火墙；若没有管理权限，联系运营商确认公网地址及开放端口。不要直接改桥接模式：它可能影响拨号、IPTV、电话和现有上网。</p>
 
   <h3>2. 推荐架构与准备事项</h3>
   <div class="grid-3">
-    <div class="card"><h4>家庭局域网</h4><p>电脑/手机 → 家庭路由器 → HP Z8 G4。Nginx 提供知识页，Samba 提供文件共享；工作站优先使用有线网络。</p></div>
-    <div class="card"><h4>外出访问（推荐）</h4><p>你的远端设备 → 私有 VPN → 工作站。只授权自己的设备；无需向公网开放 SMB 或 SSH。第三方 VPN 控制平面需要评估隐私、账户和服务依赖。</p></div>
+    <div class="card"><h4>家庭局域网</h4><p>电脑/手机 → 8850 / 8818 家庭网络。Z8 G4（192.168.0.114）用 Nginx 提供知识页；AIOC（192.168.0.100）用现有或待配置的共享服务提供文件，两者独立运行。</p></div>
+    <div class="card"><h4>外出访问（推荐）</h4><p>你的远端设备 → 私有 VPN → 对应服务器。优先让两台服务器各自接入 VPN，只授权自己的设备；无需向公网开放 SMB 或 SSH。第三方 VPN 控制平面需要评估隐私、账户和服务依赖。</p></div>
     <div class="card"><h4>公网网站（可选）</h4><p>浏览器 → 域名/公网 IP → 路由器 443 → Nginx HTTPS。公开知识页与私人文件必须分离；私人页面需要身份认证。</p></div>
   </div>
   <ul>
-    <li>示例地址 <code>192.168.1.50</code> 与网段 <code>192.168.1.0/24</code> 必须替换成你家的实际值；不要套用公司网络参数。</li>
-    <li>在路由器按工作站网卡 MAC 做 DHCP 地址预留，通常比修改桌面 NetworkManager 更容易回退；先确认地址不与其他设备冲突。</li>
+    <li>Web 访问目标为 <code>192.168.0.114</code>，文件访问目标为 <code>192.168.0.100</code>；不要混用。下级 LAN 网关为 <code>192.168.0.1</code>，掩码 <code>255.255.255.0</code>；8850 WAN 当前为 <code>10.10.10.194</code>。</li>
+    <li>在 8850 按两台服务器网卡 MAC 分别预留当前地址，通常比修改桌面 NetworkManager 更容易回退；先确认地址无冲突。在光猫为 8850 WAN 地址 <code>10.10.10.194</code> 做预留，再考虑公网映射。</li>
     <li>系统盘与数据盘分开规划，但不必立即重分区；检查磁盘健康、容量、散热和耗电。Z8 G4 的功耗可能高于小型 NAS，建议 UPS 与定期备份。</li>
     <li>关闭自动休眠，通过 GNOME 电源设置保持通电可访问；锁屏可保留。更改后先重启验证服务自动启动，再考虑 BIOS 来电恢复选项。</li>
   </ul>
@@ -64,8 +111,8 @@ df -h
 lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS
 systemctl --failed
 sudo apt update
-sudo apt install nginx samba ufw rsync apache2-utils</code></pre></div>
-  <p>以下命令在工作站上执行，普通账户具备 sudo 权限。系统升级、重启、磁盘挂载应安排维护窗口；本指南不会自动格式化磁盘。</p>
+sudo apt install nginx ufw rsync apache2-utils</code></pre></div>
+  <p>上面的准备命令和第 3–5、8 节的 Web 部署命令在 Z8 G4 上执行，普通账户具备 sudo 权限；第 6 节针对 AIOC，第 7、9、10 节按主机分别操作。系统升级、重启、磁盘挂载应安排维护窗口；本指南不会自动格式化磁盘。</p>
 
   <h3>3. 准备网站发布目录：不要直接暴露 Git 仓库</h3>
   <div class="danger"><strong>发布前审查：</strong>仓库可能含订阅 Token、公司地址、日志、企业证书或个人信息。不要将整个仓库、家目录、<code>.git</code>、密钥和 Samba 数据目录设置为 Web 根目录。即使仅通过 VPN，也应只复制审核过的资料；公开网站需要额外脱敏。</div>
@@ -116,25 +163,36 @@ sudo nginx -t
 sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 curl -I -H 'Host: kb.home.arpa' http://127.0.0.1/summary/</code></pre></div>
-  <p>符号链接已存在时不应强制覆盖，先核对目标。默认站点不存在则跳过 unlink。内网客户端可先访问 <code>http://192.168.1.50/summary/</code>（仅当这是该端口唯一/默认站点）；更稳定的方法是在家庭 DNS 或客户端 hosts 中配置 <code>192.168.1.50 kb.home.arpa</code>。home.arpa 仅用于家庭内部，不可用来申请公共 TLS 证书。</p>
+  <p>符号链接已存在时不应强制覆盖，先核对目标。默认站点不存在则跳过 unlink。内网客户端可先访问 <code>http://192.168.0.114/summary/</code>（仅当这是该端口唯一/默认站点）；更稳定的方法是在家庭 DNS 或客户端 hosts 中配置 <code>192.168.0.114 kb.home.arpa</code>。home.arpa 仅用于家庭内部，不可用来申请公共 TLS 证书。</p>
   <p>HTTP 仅用于初始可信内网测试，不能用于跨公网传输账户密码。测试私有 VPN HTTPS 或公网 HTTPS 前，先完成下面的防火墙规则。</p>
 
   <h3>5. 防火墙：只开放需要的访问路径</h3>
   <div class="warning"><strong>先确保不会断开管理连接。</strong>启用 UFW 前通过本机控制台操作，并给当前实际管理来源建立允许规则；如果原本有 UFW/其他防火墙策略，先审查，不要重置。</div>
   <div class="command"><pre><code>sudo ufw status verbose
-# 示例：仅给家庭网段允许 Web 和 SMB
-sudo ufw allow from 192.168.1.0/24 to any port 80 proto tcp
-sudo ufw allow from 192.168.1.0/24 to any port 445 proto tcp
+# Z8 G4：按已确认的 8850 LAN 网段允许内网 Web
+sudo ufw allow from 192.168.0.0/24 to any port 80 proto tcp
 
 # 如已安装 SSH 且确实需要内网管理
-sudo ufw allow from 192.168.1.0/24 to any port 22 proto tcp
+sudo ufw allow from 192.168.0.0/24 to any port 22 proto tcp
 sudo ufw enable
 sudo ufw status numbered</code></pre></div>
   <p>不要在路由器映射 <code>445/139</code>（SMB）、<code>3389</code>（RDP）或管理后台端口。关闭不需要的 UPnP 自动端口映射；Docker 端口发布可能绕过部分 UFW 规则，后续引入容器时要单独检查实际暴露面。</p>
 
-  <h3>6. 文件服务器：Samba，内网或 VPN 访问</h3>
-  <p>这里创建专用文件账户，禁止匿名访问；与 Nginx Web 根目录隔离。示例将文件放在现有文件系统的 <code>/srv/files/personal</code>；若使用独立数据盘，先正确挂载并确保重启后挂载有效。</p>
-  <div class="command"><pre><code>sudo adduser --disabled-password --gecos "" kbfiles
+  <h3>6. AIOC 文件服务器：192.168.0.100 + 4 TB USB 硬盘盒</h3>
+  <p>优先检查 AIOC 的现有共享，不因部署网站而重建或迁移数据。先确认操作系统、当前共享名、访问账户和硬盘挂载位置；若不是 Ubuntu，使用该系统支持的共享管理方式，不能执行下面的 apt / systemctl 命令。<code>personal</code> 是拟新建的共享名，并非截图已证实存在的共享。</p>
+  <div class="warning"><strong>以下仅适用于确认运行 Ubuntu、决定新建 Samba 共享的 AIOC。</strong>4 TB 硬盘盒是主数据存储，不是另一台独立服务器，也不自动构成备份。<code>/srv/files/personal</code> 是规划路径：先用 lsblk / findmnt 核对它实际位于目标 USB 数据盘，按 UUID 配置持久挂载，并处理数据盘缺失时共享停止的问题；不要格式化已有数据或在未挂载时把文件写到系统盘。</div>
+  <div class="command"><pre><code># 在 AIOC 本机先做只读检查
+cat /etc/os-release
+lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS,UUID
+findmnt
+df -h
+# 数据路径准备好后，核对其实际对应的设备，不能仅以命令返回成功为准
+findmnt -T /srv/files/personal</code></pre></div>
+  <p>确认操作系统、挂载和现有配置后，才执行以下新建共享示例。已有 kbfiles 用户、共享或备份文件时，先核对并复用，不重复创建或覆盖。</p>
+  <div class="command"><pre><code># AIOC（Ubuntu，192.168.0.100），不是 Z8 G4
+sudo apt update
+sudo apt install samba ufw
+sudo adduser --disabled-password --gecos "" kbfiles
 sudo install -d -o kbfiles -g kbfiles -m 0700 /srv/files/personal
 sudo smbpasswd -a kbfiles
 
@@ -158,24 +216,32 @@ server min protocol = SMB2
 sudo systemctl enable --now smbd
 sudo systemctl restart smbd
 sudo smbstatus</code></pre></div>
-  <p>Windows 文件管理器输入 <code>\\192.168.1.50\personal</code>，用 kbfiles 的 Samba 密码登录；Linux 文件管理器用 <code>smb://192.168.1.50/personal</code>。明确 IP 访问只需 TCP 445，不必额外开放旧 NetBIOS 发现端口。通过 VPN 时使用工作站的 VPN 地址，而不是在公网尝试 SMB。</p>
+  <p>在 AIOC 按第 5 节的管理连接保护原则审查防火墙；下级路由器 LAN 已确认为 /24，但仍需核对 AIOC 自身地址配置。启用前先放行当前实际管理来源，不要重置已有策略。</p>
+  <div class="command"><pre><code># 仅 AIOC；不在 Z8 G4 开放 SMB
+sudo ufw status verbose
+sudo ufw allow from 192.168.0.0/24 to any port 445 proto tcp
+# 确认管理连接允许规则已存在后，再决定是否启用 UFW
+sudo ufw enable
+sudo ufw status numbered</code></pre></div>
+  <p>若按本节新建了 personal 共享，Windows 文件管理器输入 <code>\\192.168.0.100\personal</code>，用 kbfiles 的 Samba 密码登录；Linux 文件管理器用 <code>smb://192.168.0.100/personal</code>。现有共享请替换成其真实名称。明确 IP 访问只需 TCP 445，不必额外开放旧 NetBIOS 发现端口。通过 VPN 时使用 <strong>AIOC 自身的 VPN 地址</strong>，而不是 Z8 G4 的地址或公网地址。</p>
   <p>Samba 是文件管理器共享，不是浏览器文件下载网站。如以后需要浏览器上传/分享，可另行部署 Nextcloud 等有认证和权限管理的应用，并保持私有文件不落入 Nginx 静态目录；本方案不使用开放目录列表代替文件权限控制。</p>
 
   <h3>7. 外出访问：优先私有 VPN（Tailscale 示例）</h3>
   <p>Tailscale 基于 WireGuard，能处理很多 CGNAT 场景，直连失败时可能中继；速度受家宽上行与中继路径影响。按 <a href="https://tailscale.com/download/linux">官方 Linux 安装说明</a>添加适配 Ubuntu 的软件源和签名密钥后安装；先阅读安装步骤，不把未知脚本直接管道交给 root。</p>
-  <div class="command"><pre><code># 完成官方软件源配置后
+  <div class="command"><pre><code># Z8 G4：完成官方软件源配置后
 sudo apt update
 sudo apt install tailscale
 sudo systemctl enable --now tailscaled
 sudo tailscale up
 tailscale status
-tailscale ip -4
-
-# 允许通过 VPN 接口访问 SMB；同时在 tailnet 访问策略中限制为自己的设备
+tailscale ip -4</code></pre></div>
+  <p>AIOC 应按其真实操作系统的官方安装方式单独接入同一受控 tailnet；如果它也运行 Ubuntu，可在该机重复上述安装步骤。若不支持本机安装，再设计受限的子网路由，不在本阶段直接发布整个家庭网段。只把 Z8 G4 接入 VPN 不会自动让远端访问 <code>192.168.0.100</code>。</p>
+  <div class="command"><pre><code># 仅在 Ubuntu AIOC 已接入 VPN、已配置 Samba 且已限制 tailnet 策略后执行
 sudo ufw allow in on tailscale0 to any port 445 proto tcp</code></pre></div>
-  <p>在自己的电脑/手机安装客户端并登录同一受控 tailnet，为账户启用 MFA、按官方文档配置访问策略。默认策略可能较宽松，不能把“连上 VPN”等同于最小权限；先限制自己的用户/设备可访问工作站的 443 与 445，再测试。</p>
+  <p>在自己的电脑/手机安装客户端并登录同一受控 tailnet，为账户启用 MFA、按官方文档配置访问策略。默认策略可能较宽松，不能把“连上 VPN”等同于最小权限；分别限制自己的用户/设备访问 Z8 G4 的私有 HTTPS（443）与 AIOC 的 SMB（445），再测试。</p>
   <p>知识网站可通过 Tailscale Serve 提供 tailnet 内的 HTTPS。先在控制台按提示启用所需 DNS/HTTPS 功能，并确认 Nginx localhost 请求返回的是知识站而非另一个默认站点：</p>
-  <div class="command"><pre><code>curl -I http://127.0.0.1/summary/
+  <div class="command"><pre><code># 仅 Z8 G4：为 Nginx 网站提供私有 HTTPS
+curl -I http://127.0.0.1/summary/
 sudo tailscale serve --bg http://127.0.0.1:80
 tailscale serve status
 
@@ -187,7 +253,7 @@ tailscale serve status
   <ol>
     <li>确认是公网地址、运营商允许入站服务，了解当地/运营商关于自建网站、备案及家宽服务的要求；不要假定固定 IP 就允许商业或公开托管。</li>
     <li>注册域名，A 记录指向公网 IPv4。只有 IPv6 路由、防火墙、证书与访问都通过测试时才添加 AAAA，错误 AAAA 会造成部分客户端连接失败。</li>
-    <li>路由器将 TCP 80/443 映射到工作站预留地址；双重 NAT 时两层都要处理，CGNAT 下先与运营商协商或继续用 VPN。公网只开 Web 端口。</li>
+    <li>按第 0 节的两级映射计划，光猫将 TCP 80/443 映射到已预留的 <code>10.10.10.194</code>，8850 再映射到已预留的 <code>192.168.0.114</code> 的同端口；不能在光猫直接填写下级工作站。先验证实际 NAT / 转发策略；公网只开 Web 端口，不给 AIOC 映射 SMB。</li>
     <li>先发布脱敏后的站点，将 Nginx server_name 改为实际域名；检查 UFW 后允许 TCP 80/443。公共站与私人知识库最好使用独立域名/站点与目录。</li>
     <li>用 Certbot 配置 TLS，确认访问会跳转 HTTPS；知识库若含私人内容，在首次公网开放前先配置认证。</li>
   </ol>
@@ -216,40 +282,60 @@ systemctl list-timers --all | grep -i certbot</code></pre></div>
   <table>
     <thead><tr><th>测试位置</th><th>检查</th><th>成功标准</th></tr></thead>
     <tbody>
-      <tr><td>工作站本机</td><td>nginx -t、curl localhost、testparm、systemctl</td><td>配置无错误，网页返回预期内容，服务运行。</td></tr>
-      <tr><td>家庭另一台设备</td><td>内网网页、Samba 登录、读写测试文件</td><td>正确用户可访问；匿名用户被拒绝。</td></tr>
-      <tr><td>手机蜂窝网络 + VPN</td><td>私有 HTTPS、VPN 地址的 SMB（客户端支持时）</td><td>自己的设备可访问；未授权用户/设备不可访问。</td></tr>
+      <tr><td>Z8 G4 本机</td><td>nginx -t、curl localhost、Nginx / VPN 服务状态</td><td>配置无错误，网页返回预期内容，服务运行。</td></tr>
+      <tr><td>AIOC 本机</td><td>现有共享状态；若为 Ubuntu Samba，使用 testparm；检查 USB 数据盘</td><td>数据位于目标盘，认证与共享正常；不要求 Z8 G4 运行 Samba。</td></tr>
+      <tr><td>家庭另一台设备</td><td>192.168.0.114 的内网网页、192.168.0.100 的共享登录与测试文件读写</td><td>正确用户可访问；匿名用户被拒绝。</td></tr>
+      <tr><td>手机蜂窝网络 + VPN</td><td>Z8 G4 的私有 HTTPS、AIOC VPN 地址的 SMB（客户端支持时）</td><td>两台主机分别可达；自己的设备可访问，未授权用户/设备不可访问。</td></tr>
       <tr><td>手机蜂窝网络、关闭 VPN</td><td>可选公网域名 HTTPS；检查 445/3389 无公网服务</td><td>证书有效、HTTP 跳转 HTTPS；私人 Web 未登录不能访问资源。</td></tr>
-      <tr><td>工作站重启后</td><td>网站、文件挂载、Nginx/Samba/VPN、休眠策略</td><td>无需桌面手动启动，服务仍可用。</td></tr>
+      <tr><td>两台服务器分别重启后</td><td>Z8 G4 的网站 / VPN / 休眠策略；AIOC 的 USB 挂载 / 共享 / VPN</td><td>无需桌面手动启动，服务仍可用；AIOC 数据盘缺失时不会错误共享系统盘目录。</td></tr>
     </tbody>
   </table>
   <p>内网访问公网域名失败但蜂窝网络正常，可能是路由器不支持 NAT loopback；用 split DNS 将内网域名解析到工作站 LAN IP。公网失败时按 DNS → WAN/CGNAT → 映射 → 防火墙 → 监听 → TLS 顺序排查。</p>
-  <div class="command"><pre><code>systemctl status nginx smbd tailscaled --no-pager
+  <div class="command"><pre><code># Z8 G4；tailscaled 仅在已安装 VPN 时检查
+systemctl status nginx --no-pager
+systemctl status tailscaled --no-pager
 sudo ss -ltnp
-sudo journalctl -u nginx -u smbd -u tailscaled --since "-30 min" --no-pager
+sudo journalctl -u nginx -u tailscaled --since "-30 min" --no-pager
 sudo tail -n 50 /var/log/nginx/error.log
+sudo ufw status verbose</code></pre></div>
+  <div class="command"><pre><code># 仅 Ubuntu AIOC，且已经安装 Samba / VPN
+systemctl status smbd tailscaled --no-pager
+sudo testparm -s
+sudo journalctl -u smbd -u tailscaled --since "-30 min" --no-pager
+findmnt -T /srv/files/personal
 sudo ufw status verbose</code></pre></div>
 
   <h3>10. 备份、更新与恢复</h3>
   <ul>
-    <li>Git 管理知识页源码，但 Git 不是私人文件的完整备份。文件数据与服务配置要单独备份；RAID/镜像也不替代备份。</li>
+    <li>Git 管理 Z8 G4 上的知识页源码，但 Git 不是 AIOC 私人文件的完整备份。两台主机的数据与服务配置分别备份；RAID/镜像也不替代备份。</li>
+    <li>AIOC 的 4 TB USB 盘若承载原始文件，就是主数据盘；在同一盘上另建目录不算独立备份。可让 Z8 G4 网站另备一份到 AIOC，但 AIOC 的文件仍需另一块离线盘或异地副本。</li>
     <li>遵循 3-2-1：至少三份数据、两类介质、一份离线/异地；备份加密，恢复密码不要只保存在服务器上。</li>
     <li>定期更新 Ubuntu、Nginx、Samba、VPN；重启前确认可回到本机控制台。每次更改配置先备份，再 nginx -t/testparm。</li>
     <li>从离线备份恢复一个测试文件，核对内容与权限；模拟恢复网站与配置，记录停机窗口和回滚步骤。</li>
   </ul>
-  <div class="command"><pre><code>sudo apt install restic
+  <div class="command"><pre><code># Z8 G4：网站及 Nginx 配置备份
+sudo apt install restic
 
 # /media/backup 必须是真实、已挂载的外接备份盘；不能误写到系统盘
 findmnt /media/backup
 # 仅在确认挂载成功、容量足够后继续，交互输入并妥善保存加密密码
 sudo restic -r /media/backup/knowledge-restic init
 sudo restic -r /media/backup/knowledge-restic backup \
-  /srv/www/knowledge /srv/files/personal /etc/nginx /etc/samba
+  /srv/www/knowledge /etc/nginx
 sudo restic -r /media/backup/knowledge-restic snapshots
 sudo restic -r /media/backup/knowledge-restic check
 sudo restic -r /media/backup/knowledge-restic restore latest \
   --target /srv/restore-test</code></pre></div>
-  <p>备份仓库已存在时不重复 init。恢复先写独立测试目录，不直接覆盖运行中的服务；备份还需涵盖实际应用数据库、必要的账号/权限信息及 Samba 凭据恢复流程。计划任务使用受保护的密码文件，并确保备份盘未挂载时任务失败，不静默写入根分区。</p>
+  <p><code>/media/backup</code> 是备份盘挂载点示例，不是已知的 AIOC 4 TB 数据盘挂载路径。上述命令只备份 Z8 G4，不会自动备份 AIOC。若 AIOC 为 Ubuntu 且使用第 6 节路径，可在 AIOC 上独立安装 Restic，核实另一块备份盘挂载后，用不同仓库备份文件与 Samba 配置：</p>
+  <div class="command"><pre><code># 仅 Ubuntu AIOC：确认 /media/backup 是独立且已挂载的备份介质后执行
+sudo apt install restic
+findmnt /media/backup
+# 仅首次创建仓库时 init
+sudo restic -r /media/backup/files-restic init
+sudo restic -r /media/backup/files-restic backup /srv/files/personal /etc/samba
+sudo restic -r /media/backup/files-restic check
+sudo restic -r /media/backup/files-restic restore latest --target /srv/restore-files-test</code></pre></div>
+  <p>实际数据路径不同则替换，AIOC 非 Ubuntu 则采用其系统支持的备份方式。备份仓库已存在时不重复 init。恢复先写独立测试目录，不直接覆盖运行中的服务；备份还需涵盖实际应用数据库、必要的账号/权限信息及 Samba 凭据恢复流程。计划任务使用受保护的密码文件，并确保备份盘未挂载时任务失败，不静默写入根分区。</p>
   <div class="notice"><strong>第一阶段完成标准：</strong>内网知识库和受认证文件共享正常、全机重启后正常、备份已恢复验证。第二阶段才接入私有 VPN；公网发布属于第三阶段，可不启用。</div>
 </section>
       <footer class="meta" style="padding:2rem 0 0"><a href="index.html">返回知识库首页</a> · 多页静态网站 · 保留目录结构即可离线查看或部署。</footer>

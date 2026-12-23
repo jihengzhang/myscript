@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 860" role="img" aria-labelledby="title description">
+  <title id="title">家庭网络拓扑：光猫、TP-LINK 主路由、扩展节点与两台服务器</title>
+  <desc id="description">宽带光纤接入光猫，光猫 LAN 地址为 10.10.10.1/24。TP-LINK 8850 WAN 通过 DHCP 获取 10.10.10.194/24，网关 10.10.10.1，LAN 地址 192.168.0.1/24。文件服务器 192.168.0.100 有线连接主路由；8818 扩展节点下有线连接 Ubuntu Z8 G4 192.168.0.114。扩展节点是否为 Mesh 或 AP 待核实。按两级路由、常见双重 NAT 方案规划。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#52677d"/></marker>
+  </defs>
+  <rect width="960" height="860" rx="16" fill="#f5f6f8"/>
+  <g font-family="Segoe UI, Microsoft YaHei, sans-serif" text-anchor="middle" fill="#202124">
+    <text x="480" y="36" font-size="22" font-weight="600">当前家庭网络 · 按截图整理</text>
+    <rect x="310" y="60" width="340" height="64" rx="14" fill="#e8f1fb" stroke="#0f6cbd"/>
+    <text x="480" y="87" font-size="18">互联网 / 运营商网络</text>
+    <text x="480" y="110" font-size="14">宽带光纤接入</text>
+    <path d="M480 124 V172" fill="none" stroke="#52677d" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="210" y="175" width="540" height="128" rx="12" fill="#fff" stroke="#0f6cbd" stroke-width="2"/>
+    <text x="480" y="201" font-size="18" font-weight="600">光猫 / 天翼网关 · ZTE ZXHN F7615TV3</text>
+    <text x="480" y="229" font-size="16">LAN / 管理地址：10.10.10.1/24</text>
+    <text x="480" y="251" font-size="15">WAN IPv4：124.126.174.135（固定性待确认）</text>
+    <text x="480" y="273" font-size="14">WAN IPv6：240e:306:2000:58ae:a9a:c7ff:fe20:14fd</text>
+    <text x="480" y="294" font-size="13">DHCP：10.10.10.2–254；入站限制待运营商确认</text>
+    <path d="M480 303 V363" fill="none" stroke="#52677d" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="680" y="338" font-size="14">光猫 LAN → 主路由上联口</text>
+    <rect x="230" y="366" width="500" height="120" rx="12" fill="#fff" stroke="#0f6cbd" stroke-width="2"/>
+    <text x="480" y="394" font-size="18" font-weight="600">TP-LINK TL-XDR3050 易展版 · 8850</text>
+    <text x="480" y="421" font-size="16">WAN：10.10.10.194/24（DHCP 自动获取）</text>
+    <text x="480" y="443" font-size="15">WAN 网关 / 主 DNS：10.10.10.1</text>
+    <text x="480" y="464" font-size="16">LAN：192.168.0.1/24（LAN IP 自动设置）</text>
+    <text x="480" y="482" font-size="13">两级路由；按双重 NAT 规划，入站转发尚未验证</text>
+    <path d="M360 486 V520 H240 V555" fill="none" stroke="#52677d" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="240" y="543" font-size="14">有线连接</text>
+    <path d="M600 486 V520 H720 V555" fill="none" stroke="#52677d" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#arrow)"/>
+    <text x="720" y="543" font-size="14">截图显示无线 / 易展上联（模式待确认）</text>
+    <rect x="50" y="558" width="380" height="128" rx="12" fill="#fff" stroke="#31815b" stroke-width="2"/>
+    <text x="240" y="590" font-size="18" font-weight="600">文件服务器 · File_server_4T</text>
+    <text x="240" y="621" font-size="18">192.168.0.100</text>
+    <text x="240" y="648" font-size="15">12.1 英寸 AIOC + 4 TB USB 硬盘盒</text>
+    <text x="240" y="672" font-size="14">文件共享 / 备份；操作系统与共享协议待确认</text>
+    <rect x="530" y="558" width="380" height="92" rx="12" fill="#fff" stroke="#0f6cbd" stroke-width="2"/>
+    <text x="720" y="590" font-size="18" font-weight="600">TP-LINK 易展节点 · 8818</text>
+    <text x="720" y="620" font-size="15">看起来是扩展节点；不能据此认定第三层 NAT</text>
+    <path d="M720 650 V706" fill="none" stroke="#52677d" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="803" y="684" font-size="14">有线连接</text>
+    <rect x="530" y="709" width="380" height="92" rx="12" fill="#fff" stroke="#31815b" stroke-width="2"/>
+    <text x="720" y="739" font-size="18" font-weight="600">HP Z8 G4 · Ubuntu Desktop</text>
+    <text x="720" y="767" font-size="18">192.168.0.114</text>
+    <text x="720" y="789" font-size="14">计划：Nginx 知识库 / Web；服务尚未验证</text>
+    <text x="480" y="833" font-size="14">先验证内网两台服务器互通；公网只考虑 HTTPS / 私有 VPN，不映射 SMB。</text>
+  </g>
+</svg>
