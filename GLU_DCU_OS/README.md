@@ -97,7 +97,9 @@ sha256sum "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI" "$REPO_ROOT/GLU_DCU_OS/EF
 
 用户实机照片显示 `videoinfo` 的 supported video modes 列表为空，并出现 `no suitable video mode found`。旧版 standalone EFI 没有打包 `efi_gop`、`all_video` 等模块，这是 GRUB 无法枚举 UEFI GOP 模式的一个明确缺陷。本次新构建已把视频模块打包，并在 `embedded-grub.cfg` 中运行 `insmod all_video`、`insmod videoinfo`；各启动项在 `linux` 前设置 `gfxpayload=keep`。在隔离 QEMU + OVMF 测试中，新 loader 的 `videoinfo` 已列出 EFI GOP 模式（包括 1024x768、640x480、800x600 等 32 bpp 模式）；这验证了 loader 内的视频模块能工作，但不能代表实机固件提供相同模式。
 
-`gfxpayload` 是 GRUB 环境变量，不是 Linux 内核参数。`keep` 只能让内核沿用 GRUB 当前使用的图形模式，不会为固件创建或补充显示模式。新版 EFI loader 目前只生成在本目录，尚未写入实体 U 盘。2026-12-24 仅将外部 `grub.cfg` 更新到已核实的 Kingston U 盘 EFI 分区（当时枚举为 `/dev/sdb3`），旧菜单另存为 `grub.cfg.pre-gfxpayload-20261224-1049`；U 盘上的 EFI loader 仍是旧版。因此这次菜单更新未包含新版 GOP 模块，目标机器也尚未重启实测。
+`gfxpayload` 是 GRUB 环境变量，不是 Linux 内核参数。`keep` 只能让内核沿用 GRUB 当前使用的图形模式，不会为固件创建或补充显示模式。2026-12-24 先将外部 `grub.cfg` 更新到已核实的 Kingston U 盘 EFI 分区，并备份旧菜单为 `grub.cfg.pre-gfxpayload-20261224-1049`；随后重新核对该盘当前枚举为 `/dev/sdc`，ESP 为 `/dev/sdc3`，将新版 EFI loader 写入 `EFI/BOOT/BOOTX64.EFI`。旧 loader 备份为 `BOOTX64.EFI.pre-gop-20261224`；新 loader SHA-256 与本目录构建文件一致：`a4bba6d922687754fac94c6565073930fd26eee2ac26e7d0791d1cf781494d07`。已只读核对 ESP，当前正式 `BOOTX64.EFI` 和 `grub.cfg` 均与本目录逐字节一致；旧备份文件不纳入项目，`.build/` 构建中间目录由 `.gitignore` 排除。
+
+新主板实测已通过 GRUB 加载 Linux 内核，但随后因 `VFS: Unable to mount root fs on unknown-block(8,1)` panic。当前菜单仍使用 `root=/dev/sda1`，且没有 initramfs；该错误表示内核未能挂载指定根设备，不是 GRUB 视频模式问题。记录过启动盘根分区的 ext 文件系统元数据/I/O 错误，因此不要把当前介质直接当作 DD 母盘；先从安全备份恢复或使用健康副本。可评估的替代参数是内核支持的 MBR `root=PARTUUID=54292f90-01`，但尚未写入此菜单或实机验证。整盘 DD 克隆会复制 PARTUUID，同一台机器同时连接多个克隆时可能产生歧义。该 loader 未签名，Secure Boot 必须关闭。
 
 测试新 EFI 文件时，在 GRUB 菜单按 `c` 进入命令行运行：
 
@@ -109,7 +111,7 @@ videoinfo
 
 ## 先在虚拟机验证
 
-安装 QEMU 和 OVMF 固件（例如 Debian/Ubuntu 包 `qemu-system-x86`、`ovmf`）。先按第 03 章 03.07.01 的流程，在磁盘镜像副本中追加 ESP，再用 QEMU + x64 OVMF、独立变量文件和 `snapshot=on` 验证；只连接测试镜像副本，不直通实体 U 盘。本次用串口调试菜单项启动，已到达 `glc login:`。无图形设备的 QEMU 出现 `no suitable video mode found`，但不妨碍本次内核启动；这仍不等价于实体机验证。GOP 模块更新后另用仅含 ESP 的虚拟 USB 检查 `videoinfo`，OVMF 列出了多个 EFI GOP 模式。
+安装 QEMU 和 OVMF 固件（例如 Debian/Ubuntu 包 `qemu-system-x86`、`ovmf`）。先按第 03 章 03.07.01 的流程，在磁盘镜像副本中追加 ESP，再用 QEMU + x64 OVMF、独立变量文件和 `snapshot=on` 验证；只连接测试镜像副本，不直通实体 U 盘。本次用串口调试菜单项启动，已到达 `glc login:`。无图形设备的 QEMU 出现 `no suitable video mode found`，但不妨碍本次内核启动；这仍不等价于实体机验证。GOP 模块更新后另用仅含 ESP 的虚拟 USB 检查 `videoinfo`，OVMF 列出了多个 EFI GOP 模式。实体新主板已能加载内核，但根分区挂载失败，详见上面的实机记录。
 
 ## 写入实体 USB
 
