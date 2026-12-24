@@ -1,0 +1,56 @@
+#!/bin/sh
+
+PATH=/bin:/sbin
+export PATH
+LC_ALL=C
+export LC_ALL
+
+panic()
+{
+  printf 'initramfs: %s\n' "$*" > /dev/console
+  exec /bin/sh
+}
+
+mount -t proc proc /proc || panic "cannot mount proc"
+mount -t sysfs sysfs /sys || panic "cannot mount sysfs"
+
+devtmpfs_mounted=0
+if mount -t devtmpfs devtmpfs /dev 2>/dev/null; then
+  devtmpfs_mounted=1
+fi
+
+read -r cmdline < /proc/cmdline || panic "cannot read kernel command line"
+root_tag=
+for arg in $cmdline; do
+  case "$arg" in
+    root=UUID=*|root=PARTUUID=*) root_tag=${arg#root=} ;;
+  esac
+done
+case "$root_tag" in
+  '') panic "root=UUID= or root=PARTUUID= is required" ;;
+esac
+
+rootdev=
+remaining=..............................
+while :; do
+  rootdev=$(/sbin/findfs "$root_tag" 2>/dev/null || :)
+  case "$rootdev" in
+    /dev/*) break ;;
+  esac
+  case "$remaining" in
+    ?*)
+      /bin/sleep 1
+      remaining=${remaining#?}
+      ;;
+    *) panic "root device not found: $root_tag" ;;
+  esac
+done
+
+mount -t ext3 -o ro "$rootdev" /newroot || panic "cannot mount $rootdev read-only"
+mount --move /proc /newroot/proc || panic "cannot move proc"
+mount --move /sys /newroot/sys || panic "cannot move sysfs"
+case "$devtmpfs_mounted" in
+  1) mount --move /dev /newroot/dev || panic "cannot move devtmpfs" ;;
+esac
+
+exec /bin/busybox switch_root /newroot /sbin/init

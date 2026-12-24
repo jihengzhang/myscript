@@ -1465,7 +1465,7 @@ sha256sum /path/to/installer.iso</code></pre></div>
 <section class="chapter-group" id="legacy-lab"><h3>03.07 实验：为旧 Wind River Linux 镜像增加 UEFI 启动</h3>
 <h4 id="legacy-to-uefi" class="chapter-topic">03.07.01 副本准备、GRUB、EFI 分区与隔离验证</h4>
         <div class="warning"><strong>只针对本案例，不是通用转换工具。</strong>先操作镜像副本，不修改原镜像、原 U 盘或正在使用的系统盘。以下会改写副本的分区表；布局、内核或引导参数不同就停止，不能照搬扇区号。准备完整备份与恢复介质，目标机应允许并经授权关闭 Secure Boot；此自编译 GRUB 未签名。</div>
-        <p>思路是保留原来的 MBR、Linux 文件系统和 BIOS 引导内容，增加 FAT32 EFI 分区：<strong>x64 UEFI → <code>EFI/BOOT/BOOTX64.EFI</code>（GRUB）→ 原 ext3 分区中的内核 → 原根文件系统</strong>。GRUB 能读 ext3，不需要 Rufus 的 UEFI:NTFS。若旧系统原来有 initramfs，还必须在 <code>linux</code> 后按原配置加载对应 <code>initrd</code>；本案例原配置没有 initrd，不能随意添加或删除其他系统的 initrd。</p>
+        <p>思路是保留原来的 MBR、Linux 文件系统和 BIOS 引导内容，增加 FAT32 EFI 分区：<strong>x64 UEFI → <code>EFI/BOOT/BOOTX64.EFI</code>（GRUB）→ 原 ext3 分区中的内核 → 根文件系统</strong>。GRUB 能读 ext3，不需要 Rufus 的 UEFI:NTFS。原系统没有 initramfs；后续按匹配的 Wind River 3.10.62 用户空间构建了一个用于 UUID 等待、只读挂载和 <code>switch_root</code> 的试验 initramfs，状态见 03.07.03。不能随意使用其他发行版的 initrd。</p>
         <p><strong>已验证的范围：</strong>所提供的 3,990,454,272 字节镜像是已部署的 Wind River Linux 6.0.0.18，而不是已确认的安装盘；MBR 第一分区从扇区 1 开始，两个 ext3 分区分别为 <code>start=1, size=6265349</code> 和 <code>start=6265350, size=1526175</code>（512 字节扇区）。内核是 32 位 3.10.62，<code>/boot/bzImage</code> 是原内核链接，根分区 UUID 是 <code>4d4420dc-f869-4887-ae61-6dff5a776806</code>。原参数为 <code>root=/dev/sda1 readonlyroot reboot=acpi rootdelay=1</code>。</p>
         <p>在隔离 QEMU + x64 OVMF、Secure Boot 未启用、网络关闭、单个虚拟 USB 的条件下，本地构建的上游 GRUB 2.12 加载了原内核；添加 <code>rootwait</code> 后，两分区挂载并出现 <code>glc login:</code>。内核报告 <code>No EFI runtime due to 32/64-bit mismatch with kernel</code>，因此不能依赖 EFI runtime。测试也出现无显示器导致的 X 服务失败、网络关闭导致的 NFS 错误及 Postfix 错误；这<strong>不是应用或实体硬件已验证</strong>。Ubuntu 的 GRUB 2.06 在该组合下加载内核失败，不要假定版本可互换。</p>
         <h5>检查并复制原始镜像</h5>
@@ -1582,13 +1582,16 @@ cmp -n 446 "$BACKUP_DIR/mbr.before.bin" "$BACKUP_DIR/mbr.after.bin"</code></pre>
         <h5>格式化 ESP、复制并验证文件</h5>
         <p>只有在确认新分区未挂载且大小、起点正确后才运行格式化。使用 <code>cp -r</code> 而不是 <code>cp -a</code>：FAT 不支持 Unix 所有权，保留所有者会报错。复制完成后在仍挂载时比较文件，再同步并卸载。</p>
         <div class="command"><pre><code>ESP_SOURCE="$PWD/GLU_DCU_OS/EFI"
+INITRAMFS_SOURCE="$PWD/GLU_DCU_OS/.build/wrl-initramfs-3.10.62.cpio.gz"
 ESP_MNT=$(mktemp -d)
 sudo mkfs.vfat -F 32 -n EFI "$PART3"
 sudo mount "$PART3" "$ESP_MNT"
 sudo mkdir -p "$ESP_MNT/EFI"
 sudo cp -r "$ESP_SOURCE/." "$ESP_MNT/EFI/"
+sudo cp "$INITRAMFS_SOURCE" "$ESP_MNT/EFI/BOOT/wrl-initramfs-3.10.62.cpio.gz"
 cmp "$ESP_SOURCE/BOOT/BOOTX64.EFI" "$ESP_MNT/EFI/BOOT/BOOTX64.EFI"
 cmp "$ESP_SOURCE/BOOT/grub.cfg" "$ESP_MNT/EFI/BOOT/grub.cfg"
+cmp "$INITRAMFS_SOURCE" "$ESP_MNT/EFI/BOOT/wrl-initramfs-3.10.62.cpio.gz"
 sha256sum "$ESP_SOURCE/BOOT/BOOTX64.EFI" "$ESP_MNT/EFI/BOOT/BOOTX64.EFI"
 sync
 sudo umount "$ESP_MNT"
@@ -1596,11 +1599,17 @@ rmdir "$ESP_MNT"
 sudo fsck.vfat -n "$PART3"</code></pre></div>
         <p>原 UEFI 盘制作时 FAT 检查通过，ESP 文件与当时的构建文件逐字节一致；后续为 GOP 问题重新构建了 EFI loader。当前设备上的文件状态以本节 2026-12-24 部署记录为准。原 <code>/dev/sda1</code>、<code>/dev/sda2</code> 最后恢复挂载到 <code>/media/tester/_</code> 和 <code>/media/tester/_usr_g</code>。</p>
         <h5>启动结果与限制</h5>
-        <p>写实体盘前，使用仅包含该 U 盘分区数据的 QEMU 测试镜像副本、x64 OVMF、独立变量文件和 <code>snapshot=on</code> 验证；不得直通实体 U 盘。串口调试项在 QEMU 中到达 <code>glc login:</code>。新主板实测已从 UEFI GRUB 加载内核，但随后报 <code>VFS: Unable to mount root fs on unknown-block(8,1)</code> 并 panic。当前菜单仍传 <code>root=/dev/sda1</code>，没有 initramfs；GRUB 按 UUID 找到内核，不代表内核能按 UUID 找根分区。启动盘根分区曾报告 ext 文件系统元数据/I/O 错误，避免直接将当前介质作为 DD 母盘，应先使用安全备份或健康副本。内核支持的 MBR 参数候选为 <code>root=PARTUUID=54292f90-01</code>，尚未部署或实测；整盘 DD 克隆会复制 PARTUUID。完整构建与部署步骤见 <a href="../GLU_DCU_OS/README.md">GLU_DCU_OS/README.md</a>。</p>
+        <p>写实体盘前，使用仅包含该 U 盘分区数据的 QEMU 测试镜像副本、x64 OVMF、独立变量文件和 <code>snapshot=on</code> 验证；不得直通实体 U 盘。另一轮新主板实测以旧参数 <code>root=/dev/sda1</code> 加载内核后报 <code>VFS: Unable to mount root fs on unknown-block(8,1)</code> 并 panic。后续实体盘上的旧 initramfs 进入了 shell；修正后，隔离 QEMU 使用 <code>root=UUID=4d4420dc-f869-4887-ae61-6dff5a776806</code> 启动到 <code>glc login:</code>，但修正版尚未部署实体盘或实机验证。GRUB 按 UUID 找到内核，不代表内核会自动按 UUID 找根分区。内核支持的 MBR 参数候选 <code>root=PARTUUID=54292f90-01</code> 尚未部署，作为 initramfs 试验失败后的下一步；整盘 DD 克隆会复制 PARTUUID。完整构建与部署步骤见 <a href="../GLU_DCU_OS/README.md">GLU_DCU_OS/README.md</a>。</p>
         <h5>GOP 更新后的实机部署记录（2026-12-24）</h5>
-        <p>2026-12-24 先更新了外部菜单 <code>EFI/BOOT/grub.cfg</code>，备份为 <code>grub.cfg.pre-gfxpayload-20261224-1049</code>；当时设备枚举为 <code>/dev/sdb3</code>。随后重新按 Kingston DataTraveler 型号、分区与 UUID 核对，同一启动盘当前枚举为 <code>/dev/sdc</code>，EFI 分区为 <code>/dev/sdc3</code>。设备名会变化，不可照抄。菜单文件 SHA-256 为 <code>ce6da394760d5838f4cdc0c896958411b9fdf8367e96ad88f832865f58a08c61</code>，新版 EFI SHA-256 为 <code>a4bba6d922687754fac94c6565073930fd26eee2ac26e7d0791d1cf781494d07</code>；只读比对确认二者均与仓库 <code>GLU_DCU_OS/EFI/BOOT</code> 文件一致。旧菜单和 loader 备份只留在实体 ESP，不作为项目复现文件提交。</p>
+        <p>2026-12-24 的此记录是 Kingston DataTraveler 旧盘：先更新外部菜单并备份旧菜单为 <code>grub.cfg.pre-gfxpayload-20261224-1049</code>；重新核验后当时设备为 <code>/dev/sdc</code>、ESP 为 <code>/dev/sdc3</code>。其旧 loader 备份留在实体 ESP。该轮新版 EFI SHA-256 为 <code>a4bba6d922687754fac94c6565073930fd26eee2ac26e7d0791d1cf781494d07</code>，属于后续换盘试验前的状态；新测试盘的分区、initramfs 和读写结果见 03.07.03。</p>
         <div class="warning"><strong>实机显示问题记录：</strong>测试照片曾显示 GRUB 报 <code>no suitable video mode found</code>，且 <code>videoinfo</code> 的模式列表为空。上一版 standalone EFI 没有打包 UEFI GOP/视频模块；新版已在 <a href="../GLU_DCU_OS/build-efi.sh">GLU_DCU_OS/build-efi.sh</a> 加入 <code>efi_gop</code>、<code>efi_uga</code>、<code>video</code>、<code>video_fb</code>、<code>all_video</code> 与 <code>videoinfo</code>，并更新 stub 与菜单。新 EFI 的 SHA-256 为 <code>a4bba6d922687754fac94c6565073930fd26eee2ac26e7d0791d1cf781494d07</code>；隔离 QEMU + OVMF 的 <code>videoinfo</code> 已显示 EFI GOP 视频模式。实体盘旧 EFI（SHA-256 <code>ddbc07030f3d5e2de9114ca95e214d5dad4c04a627b1dfd209c8ddc1e9207e1d</code>）已备份为 <code>BOOTX64.EFI.pre-gop-20261224</code>，新版已写入 <code>/dev/sdc3</code> 的 EFI/BOOT 目录并与构建文件校验一致。该 loader 未签名，实机测试需关闭 Secure Boot。</div>
         <p><code>gfxpayload=keep</code> 是 GRUB 菜单中的设置，应位于 <code>linux</code> 命令之前；它不是内核命令行参数，只能保留 GRUB 当前使用的图形模式，不会创建固件没有提供的模式。新版 EFI 已部署；在新主板选择 UEFI USB 启动后，可在 GRUB 命令行运行 <code>videoinfo</code>：若仍为空，继续检查当前实际启动的 EFI 路径、GOP 模块加载、固件视频设置、显卡输出口及显示器连接；若 GRUB 已能列出模式但 Linux 启动后才黑屏，再检查旧内核的 framebuffer/显卡驱动与 EDID。不要未经验证就加 Linux <code>video=</code> 参数。</p>
+<h4 id="wrlinux-initramfs-test" class="chapter-topic">03.07.03 实测记录：initramfs、根分区 UUID 与新测试盘</h4>
+        <p>为避免在根分区设备名变化时仍传固定的 <code>root=/dev/sda1</code>，基于当前 Wind River 6.0.0.18 根文件系统构建 32 位 initramfs；内核为 <code>3.10.62-ltsi-WR6.0.0.18_standard</code>，沿用目标 OS 的 BusyBox、<code>findfs</code>、<code>mount</code> 及运行库。initramfs 从内核命令行读取 <code>root=UUID=</code>（也接受 <code>PARTUUID=</code>），等待最多约 30 秒，挂载 proc/sysfs/devtmpfs，按 UUID 找到 ext3 根分区，以只读方式挂载后执行 <code>switch_root /newroot /sbin/init</code>。生成器为 <a href="../GLU_DCU_OS/build-initramfs.sh">GLU_DCU_OS/build-initramfs.sh</a>，入口脚本为 <a href="../GLU_DCU_OS/initramfs/init">GLU_DCU_OS/initramfs/init</a>；生成的含目标用户空间二进制的归档只放在被忽略的 <code>GLU_DCU_OS/.build/</code> 中，不纳入仓库。</p>
+        <p>新测试 U 盘当前被枚举为 <code>/dev/sdc</code>，约 29.3 GiB；制作前根 ext3 与 <code>/usr/g</code> 分区均卸载，并以 <code>e2fsck -fn</code> 只读检查通过。原有 MBR 和前两个分区保持不变，新增第 3 分区 <code>start=7792640,size=262144,type=ef</code>，格式化为 FAT32，ESP UUID 为 <code>C056-C95F</code>。EFI 菜单使用 <code>root=UUID=4d4420dc-f869-4887-ae61-6dff5a776806</code> 加载新 initramfs；通过启动 EFI 时保留的 ESP 设备变量 <code>$esp</code> 读取归档 <code>EFI/BOOT/wrl-initramfs-3.10.62.cpio.gz</code>，菜单不依赖固定 FAT UUID。</p>
+        <p>写入后逐字节比较 <code>BOOTX64.EFI</code>、<code>grub.cfg</code> 和 initramfs；临时测试文件完成写入、同步、回读比较并删除，卸载后 <code>fsck.vfat -n</code> 通过。实体 ESP 文件 SHA-256 分别为 EFI <code>a4bba6d922687754fac94c6565073930fd26eee2ac26e7d0791d1cf781494d07</code>、菜单 <code>84efbc50e62e979cd16a1ea94bb4fdbdc77179aacb6cd4dd9a771c89ca1424ab</code>、旧 initramfs <code>85827b5a9679b9d5ab37344acec4bd496a254cc29cf4603fccb57db881eaf4ef</code>。</p>
+        <p>实体启动进入 initramfs shell。隔离 QEMU 复现到 <code>/init: line 29: [: not found</code> 及 <code>echo: not found</code>：目标 BusyBox 不含这两个 applet。改用 shell 内建语法后，QEMU 成功挂载根分区并到达 <code>glc login:</code>；虚拟环境的应用和 NFS 等仍有错误，不代表实体硬件或应用已验证。修正后的 QEMU 测试归档 SHA-256 为 <code>a903f2d4c4d01d8f858b5c69f1a4c761f47c3e09d76d989e12c8fa6a73b64a4d</code>，尚未写入实体盘或实机验证，重建归档不保证哈希相同。Secure Boot 需关闭。</p>
+        <div class="warning"><strong>关于 ext 错误：</strong>此前内核日志记录 USB reset、<code>device offline</code> 和块设备读写 I/O 错误，随后 ext 日志更新失败、文件系统转只读。initramfs 可等设备出现、避免依赖 <code>/dev/sdX</code> 并以只读方式挂载早期根分区，但不能修复已有元数据损坏，也不能阻止设备掉线或物理 I/O 故障。新测试克隆此次离线检查通过且 ESP 写读校验成功，但这不代表 USB 连接长期可靠；若再次出现 reset/offline/I/O 错误，停止写盘并先排查 USB 端口、连接和介质。若 initramfs 启动失败，再测试内核的 MBR <code>root=PARTUUID=54292f90-01</code>，并比较完整启动日志。</div>
 </section>
 <section class="chapter-group" id="references"><h3>03.08 参考资料</h3>
 <div id="sources" class="chapter-topic">

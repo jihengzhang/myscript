@@ -89,7 +89,7 @@ file "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI"
 sha256sum "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI" "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/grub.cfg"
 ```
 
-上一版已部署文件的 SHA-256 是 `BOOTX64.EFI`：`ddbc07030f3d5e2de9114ca95e214d5dad4c04a627b1dfd209c8ddc1e9207e1d`、`grub.cfg`：`217cf01c632f291e8ec49315fedc6a414de589dc8297f864fae4aea41c17f625`。本次针对 GOP/video-info 问题重新构建后的 EFI 文件 SHA-256 是 `a4bba6d922687754fac94c6565073930fd26eee2ac26e7d0791d1cf781494d07`，新菜单 SHA-256 是 `ce6da394760d5838f4cdc0c896958411b9fdf8367e96ad88f832865f58a08c61`；菜单已加入 `gfxpayload=keep`。重新构建后的 EFI 二进制不保证字节级可重复；有差异时应先检查版本、配置和构建日志。
+上一版已部署文件的 SHA-256 是 `BOOTX64.EFI`：`ddbc07030f3d5e2de9114ca95e214d5dad4c04a627b1dfd209c8ddc1e9207e1d`、`grub.cfg`：`217cf01c632f291e8ec49315fedc6a414de589dc8297f864fae4aea41c17f625`。GOP 版本 EFI 的 SHA-256 为 `a4bba6d922687754fac94c6565073930fd26eee2ac26e7d0791d1cf781494d07`；加入 initramfs 前的菜单 SHA-256 为 `ce6da394760d5838f4cdc0c896958411b9fdf8367e96ad88f832865f58a08c61`。当前菜单和 initramfs 试验部署状态记录在下文。重新构建后的 EFI 二进制不保证字节级可重复；有差异时应先检查版本、配置和构建日志。
 
 菜单 `grub.cfg` 是独立文件。仅修改菜单时，把新文件复制到 EFI 分区即可；只有修改内嵌 stub 或 GRUB 模块时才需要重新构建 `BOOTX64.EFI`。当前 EFI 程序未签名，目标机必须关闭 Secure Boot。
 
@@ -97,9 +97,27 @@ sha256sum "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI" "$REPO_ROOT/GLU_DCU_OS/EF
 
 用户实机照片显示 `videoinfo` 的 supported video modes 列表为空，并出现 `no suitable video mode found`。旧版 standalone EFI 没有打包 `efi_gop`、`all_video` 等模块，这是 GRUB 无法枚举 UEFI GOP 模式的一个明确缺陷。本次新构建已把视频模块打包，并在 `embedded-grub.cfg` 中运行 `insmod all_video`、`insmod videoinfo`；各启动项在 `linux` 前设置 `gfxpayload=keep`。在隔离 QEMU + OVMF 测试中，新 loader 的 `videoinfo` 已列出 EFI GOP 模式（包括 1024x768、640x480、800x600 等 32 bpp 模式）；这验证了 loader 内的视频模块能工作，但不能代表实机固件提供相同模式。
 
-`gfxpayload` 是 GRUB 环境变量，不是 Linux 内核参数。`keep` 只能让内核沿用 GRUB 当前使用的图形模式，不会为固件创建或补充显示模式。2026-12-24 先将外部 `grub.cfg` 更新到已核实的 Kingston U 盘 EFI 分区，并备份旧菜单为 `grub.cfg.pre-gfxpayload-20261224-1049`；随后重新核对该盘当前枚举为 `/dev/sdc`，ESP 为 `/dev/sdc3`，将新版 EFI loader 写入 `EFI/BOOT/BOOTX64.EFI`。旧 loader 备份为 `BOOTX64.EFI.pre-gop-20261224`；新 loader SHA-256 与本目录构建文件一致：`a4bba6d922687754fac94c6565073930fd26eee2ac26e7d0791d1cf781494d07`。已只读核对 ESP，当前正式 `BOOTX64.EFI` 和 `grub.cfg` 均与本目录逐字节一致；旧备份文件不纳入项目，`.build/` 构建中间目录由 `.gitignore` 排除。
+`gfxpayload` 是 GRUB 环境变量，不是 Linux 内核参数。`keep` 只能让内核沿用 GRUB 当前使用的图形模式，不会为固件创建或补充显示模式。2026-12-24 GOP 版 loader 已部署到先前的 Kingston U 盘；其旧 loader 备份留在实体 ESP，旧备份不纳入项目。新版 loader SHA-256 与本目录构建文件一致：`a4bba6d922687754fac94c6565073930fd26eee2ac26e7d0791d1cf781494d07`。
 
-新主板实测已通过 GRUB 加载 Linux 内核，但随后因 `VFS: Unable to mount root fs on unknown-block(8,1)` panic。当前菜单仍使用 `root=/dev/sda1`，且没有 initramfs；该错误表示内核未能挂载指定根设备，不是 GRUB 视频模式问题。记录过启动盘根分区的 ext 文件系统元数据/I/O 错误，因此不要把当前介质直接当作 DD 母盘；先从安全备份恢复或使用健康副本。可评估的替代参数是内核支持的 MBR `root=PARTUUID=54292f90-01`，但尚未写入此菜单或实机验证。整盘 DD 克隆会复制 PARTUUID，同一台机器同时连接多个克隆时可能产生歧义。该 loader 未签名，Secure Boot 必须关闭。
+随后用一只可丢弃的克隆 U 盘试验 initramfs：其第一、二分区分别仍为根 ext3 和 `/usr/g`，新增 128 MiB FAT32 ESP。新的 EFI 菜单使用 `root=UUID=4d4420dc-f869-4887-ae61-6dff5a776806`；initramfs 等待并用 `findfs` 解析 UUID、以只读方式挂载 ext3 根分区，再 `switch_root` 到 Wind River 的 `/sbin/init`。试验盘上的根分区与 `/usr/g` 曾通过离线只读 `e2fsck -fn`；ESP 上 EFI、菜单和旧 initramfs 的回读校验一致，临时文件读写测试及 `fsck.vfat -n` 通过。新菜单保留 EFI 程序启动时的 ESP 设备于 `$esp`，无需把此 ESP 的 FAT UUID 写死在菜单里。实机进入了 initramfs shell；隔离 QEMU 复现后发现目标 BusyBox 不含 `[` 和 `echo`，修正脚本后虚拟机已到达 `glc login:`。修正版本尚未写入实体盘或在目标机验证；`root=PARTUUID=54292f90-01` 尚未作为回退方案部署。
+
+### Wind River initramfs 试验
+
+必须从与 `bzImage-3.10.62-ltsi-WR6.0.0.18_standard` 匹配的 Wind River 根文件系统生成，不能拿 Ubuntu 的 initrd 替代。确认根分区未挂载并通过只读文件系统检查后，以 `ro,noload` 挂载根分区，再执行：
+
+```sh
+ROOT_PART='/dev/已核验的根分区'
+ROOTFS_MNT=$(mktemp -d)
+sudo mount -o ro,noload "$ROOT_PART" "$ROOTFS_MNT"
+SOURCE_ROOT="$ROOTFS_MNT"
+sudo -A env SOURCE_ROOT="$SOURCE_ROOT" ./GLU_DCU_OS/build-initramfs.sh
+sudo umount "$ROOTFS_MNT"
+rmdir "$ROOTFS_MNT"
+```
+
+`build-initramfs.sh` 使用目标系统的 32 位 BusyBox、`findfs`、`mount` 和运行库，生成 cpio.gz 到 `GLU_DCU_OS/.build/wrl-initramfs-3.10.62.cpio.gz`；该目录被忽略，不把从 Wind River 系统复制出的用户空间二进制提交到仓库。`initramfs/init` 接受 `root=UUID=` / `root=PARTUUID=`，等待最多约 30 秒，找到后只读挂载 ext3 根分区并切换到真实 init；目前仅验证了 UUID 路径。当前菜单从启动 ESP 加载 initramfs，不依赖固定的 ESP UUID。
+
+这次新测试盘制作时枚举为 `/dev/sdc`，第 3 分区几何为 `start=7792640,size=262144,type=ef`，ESP UUID 为 `C056-C95F`。菜单 SHA-256 为 `84efbc50e62e979cd16a1ea94bb4fdbdc77179aacb6cd4dd9a771c89ca1424ab`；实体盘旧 initramfs SHA-256 为 `85827b5a9679b9d5ab37344acec4bd496a254cc29cf4603fccb57db881eaf4ef`，该版本存在上述 BusyBox 问题。修正后的 QEMU 测试归档 SHA-256 为 `a903f2d4c4d01d8f858b5c69f1a4c761f47c3e09d76d989e12c8fa6a73b64a4d`，尚未部署实体盘；重建归档不保证哈希相同。设备名会变化，操作前必须重新核验型号、序列号、容量和分区表。曾观测到 USB reset/device offline 及块设备读写 I/O 错误；initramfs 可处理设备枚举延迟、按 UUID 找根并减少早期根分区写入，但不能修复文件系统损坏，也不能防止 USB 断连或硬件 I/O 故障。若日志再次出现 `device offline`、`I/O error` 或文件系统 remount-ro，应先排查端口、连接和介质，停止启动盘写入；不要在仍挂载时拔盘。
 
 测试新 EFI 文件时，在 GRUB 菜单按 `c` 进入命令行运行：
 
@@ -111,7 +129,7 @@ videoinfo
 
 ## 先在虚拟机验证
 
-安装 QEMU 和 OVMF 固件（例如 Debian/Ubuntu 包 `qemu-system-x86`、`ovmf`）。先按第 03 章 03.07.01 的流程，在磁盘镜像副本中追加 ESP，再用 QEMU + x64 OVMF、独立变量文件和 `snapshot=on` 验证；只连接测试镜像副本，不直通实体 U 盘。本次用串口调试菜单项启动，已到达 `glc login:`。无图形设备的 QEMU 出现 `no suitable video mode found`，但不妨碍本次内核启动；这仍不等价于实体机验证。GOP 模块更新后另用仅含 ESP 的虚拟 USB 检查 `videoinfo`，OVMF 列出了多个 EFI GOP 模式。实体新主板已能加载内核，但根分区挂载失败，详见上面的实机记录。
+安装 QEMU 和 OVMF 固件（例如 Debian/Ubuntu 包 `qemu-system-x86`、`ovmf`）。先按第 03 章 03.07.01 的流程，在磁盘镜像副本中追加 ESP，再用 QEMU + x64 OVMF、独立变量文件和 `snapshot=on` 验证；只连接测试镜像副本，不直通实体 U 盘。修正后的 initramfs 在该隔离环境中成功挂载根分区并到达 `glc login:`；网络关闭和虚拟硬件环境下仍有应用、NFS 等错误，不能代表实体硬件或应用验证。GOP 模块更新后另用仅含 ESP 的虚拟 USB 检查 `videoinfo`，OVMF 列出了多个 EFI GOP 模式。修正后的 initramfs 尚未部署实体盘。
 
 ## 写入实体 USB
 
@@ -168,14 +186,17 @@ test "$(sudo blockdev --getsz "$PART3")" = '262144'
 
 ```sh
 ESP_SOURCE="$PWD/GLU_DCU_OS/EFI"
+INITRAMFS_SOURCE="$PWD/GLU_DCU_OS/.build/wrl-initramfs-3.10.62.cpio.gz"
 ESP_MNT=$(mktemp -d)
 
 sudo mkfs.vfat -F 32 -n EFI "$PART3"
 sudo mount "$PART3" "$ESP_MNT"
 sudo mkdir -p "$ESP_MNT/EFI"
 sudo cp -r "$ESP_SOURCE/." "$ESP_MNT/EFI/"
+sudo cp "$INITRAMFS_SOURCE" "$ESP_MNT/EFI/BOOT/wrl-initramfs-3.10.62.cpio.gz"
 cmp "$ESP_SOURCE/BOOT/BOOTX64.EFI" "$ESP_MNT/EFI/BOOT/BOOTX64.EFI"
 cmp "$ESP_SOURCE/BOOT/grub.cfg" "$ESP_MNT/EFI/BOOT/grub.cfg"
+cmp "$INITRAMFS_SOURCE" "$ESP_MNT/EFI/BOOT/wrl-initramfs-3.10.62.cpio.gz"
 sha256sum "$ESP_SOURCE/BOOT/BOOTX64.EFI" "$ESP_MNT/EFI/BOOT/BOOTX64.EFI"
 sync
 sudo umount "$ESP_MNT"
@@ -197,8 +218,9 @@ findmnt -rn -M /media/tester/_usr_g
 
 ## 启动限制与后续改进
 
-- 在目标机固件菜单选择 UEFI USB，并关闭 Secure Boot；本方案未在目标实体机上重启实测。
-- GRUB 菜单通过根文件系统 UUID 定位内核，但当前内核仍使用 `root=/dev/sda1`。若目标机把此 USB 枚举成其他设备名，可能无法挂载根分区；`rootwait` 只等待设备出现，不能解决设备名变化。不要未经内核/initramfs验证就改成 `root=UUID=...`。
+- 在目标机固件菜单选择 UEFI USB，并关闭 Secure Boot；新菜单使用 initramfs 按根文件系统 UUID 寻找 ext3 分区、只读挂载后切换到 Wind River init。修正版目前仅在 QEMU 验证，尚未部署实体盘或实机验证。
+- initramfs 能解决设备名变化和 USB 枚举延迟，不会修复 ext 元数据错误或硬件 I/O 故障。此前日志有 USB reset/device offline 及块设备 I/O 错误；拔盘前必须卸载，若再次掉线应先排查端口、连接和介质。
+- 若 initramfs 试验无法完成启动，下一步才测试内核原生支持的 MBR `root=PARTUUID=54292f90-01`（不加载 initramfs）；整盘 DD 克隆会复制 PARTUUID，同机连接多个克隆时可能有歧义。
 - 旧内核为 32 位，而 EFI GRUB 为 x86-64；QEMU 已证明本案例可以启动到登录提示，但 EFI runtime 有 32/64 位限制，且虚拟机不能验证目标硬件驱动和应用。
 - 本次只追加 MBR 上的 EFI 分区，没有改成 GPT。固件必须支持从该可移动 MBR 盘的 EFI 分区启动。
 - 发生异常时保留原分区备份，先核对目标设备身份和完整错误信息；不要直接把 MBR 备份写回正在使用的磁盘。
