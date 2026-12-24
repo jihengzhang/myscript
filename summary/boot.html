@@ -1483,6 +1483,7 @@ cp --reflink=auto --sparse=always "$ORIGINAL" "$WORK/single-disk.img"
 sha256sum "$WORK/single-disk.img"</code></pre></div>
         <p>两次 SHA-256 应一致。镜像原本几乎没有足够尾部空间，因此只在副本末尾扩容；不移动原分区、不把 MBR 转成 GPT。下面的 128 MiB ESP 从对齐的扇区 7792640 开始，且仅适用于上述布局。</p>
         <h5>准备 GRUB 2.12 和内嵌配置</h5>
+        <p><strong>本次实体 U 盘制作的可重复入口：</strong>构建脚本和内嵌 stub 位于仓库的 <a href="../GLU_DCU_OS/README.md">GLU_DCU_OS/README.md</a>、<a href="../GLU_DCU_OS/build-efi.sh">build-efi.sh</a> 和 <a href="../GLU_DCU_OS/embedded-grub.cfg">embedded-grub.cfg</a>；最终文件为 <a href="../GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI">BOOTX64.EFI</a> 和 <a href="../GLU_DCU_OS/EFI/BOOT/grub.cfg">grub.cfg</a>。下方手工构建示例用于说明隔离实验的构建方式；重做实体 U 盘时，以新 README 中的文件和步骤为准。</p>
         <p>使用可信来源取得并按发布说明校验 <a href="https://ftp.gnu.org/gnu/grub/grub-2.12.tar.xz">GRUB 2.12 源码</a>及<a href="https://ftp.gnu.org/gnu/grub/grub-2.12.tar.xz.sig">签名</a>；还需要 C 编译工具、make、bison、flex、sed 和 awk。该发布包缺少 <code>grub-core/extra_deps.lst</code>，<a href="https://lists.gnu.org/archive/html/grub-devel/2023-12/msg00054.html">上游邮件</a>确认了这个问题；本次使用 <a href="https://github.com/rhboot/grub2/blob/grub-2.12/grub-core/extra_deps.lst">grub-2.12 对应文件</a>，内容为一行 <code>depends bli part_gpt</code>。以下将校验后的源码包放到实验目录，再在该目录中构建，构建失败时不要继续。</p>
         <div class="command"><pre><code>cd "$WORK"
 tar -xf grub-2.12.tar.xz
@@ -1524,7 +1525,7 @@ mmd -i esp.img ::/EFI ::/EFI/BOOT
 mcopy -i esp.img efi/EFI/BOOT/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI
 mdir -i esp.img ::/EFI/BOOT
 dd if=esp.img of=single-disk.img bs=512 seek=7792640 conv=notrunc status=progress</code></pre></div>
-        <p>本实验比较了副本与原镜像的 MBR 前 446 字节及原分区数据，一致；分区表已增加第三项。<strong>BIOS 启动未复测</strong>，不能据此保证旧启动方式仍工作。EFI 引导配置内嵌于 EFI 文件；修改 <code>grub.cfg</code> 后必须重新运行 <code>grub-mkstandalone</code> 并更新 ESP。</p>
+        <p>本实验比较了副本与原镜像的 MBR 前 446 字节及原分区数据，一致；分区表已增加第三项。<strong>BIOS 启动未复测</strong>，不能据此保证旧启动方式仍工作。EFI 文件内嵌的是定位外部 <code>EFI/BOOT/grub.cfg</code> 的 stub：只修改菜单时更新 EFI 分区上的 <code>grub.cfg</code> 即可；只有修改内嵌 stub 或 GRUB 模块时才需要重新运行 <code>grub-mkstandalone</code>。</p>
         <h5>在隔离虚拟机中验证</h5>
         <p>确认本机 OVMF 路径；下面使用独立变量文件和 <code>snapshot=on</code>，不联网，只接入副本作为虚拟 USB。示例用软件模拟以避免依赖 KVM；运行可能较慢。观察串口，结束用 Ctrl+C，虚拟机内的写入不会保存到镜像。</p>
         <div class="command"><pre><code>cd "$WORK"
@@ -1543,6 +1544,63 @@ qemu-system-x86_64 -machine q35 -m 2048 -smp 2 \
 TARGET='/dev/替换为确认过的测试U盘'
 sudo dd if="$WORK/single-disk.img" of="$TARGET" bs=4M conv=fsync status=progress</code></pre></div>
         <p>安全弹出后，在获授权的目标机启动菜单选择 UEFI USB，检查启动和业务功能。失败时移除测试盘，使用未改动的原盘按原 BIOS/CSM 启动；不要将虚拟机结果视为实体设备成功。参考 <a href="https://www.gnu.org/software/grub/manual/grub/html_node/linux.html">GRUB linux</a>、<a href="https://www.gnu.org/software/grub/manual/grub/html_node/initrd.html">initrd</a>、<a href="https://www.gnu.org/software/grub/manual/grub/html_node/search.html">search</a> 和 <a href="https://github.com/pbatard/uefi-ntfs">UEFI:NTFS</a>。</p>
+        <h4 id="wrlinux-uefi-usb-deployment" class="chapter-topic">03.07.02 实操记录：为现有 Wind River U 盘追加 EFI 分区</h4>
+        <p>本次将 Kingston DataTraveler 3.0（容量 31,029,460,992 字节）在保留原数据的前提下增加 EFI 启动能力；当时系统设备名是 <code>/dev/sda</code>，<strong>不要在下次制作时照抄设备名</strong>。实际分区为：第 1 分区 <code>start=1, size=6265349</code>（ext3 根）；第 2 分区 <code>start=6265350, size=1526175</code>（ext3 <code>/usr/g</code>）；新增第 3 分区 <code>start=7792640, size=262144, type=ef</code>（128 MiB FAT32）。这只适用于本案例的 MBR 几何；其他盘布局必须重新计算并先在副本验证。</p>
+        <div class="warning"><strong>会改写目标盘分区表并格式化新分区。</strong>先备份数据、确认授权，确保原 ext3 分区不再挂载。把分区表和 MBR 备份写到另一块磁盘。设备型号、序列号、容量、分区表或挂载情况任一不符就停止；不能仅凭 <code>/dev/sda</code> 判断目标盘。</div>
+        <h5>核验身份、布局并备份</h5>
+        <p>以下在仓库根目录运行。将 <code>TARGET</code> 替换为已通过型号、序列号和容量核验的整个 U 盘；将 <code>BACKUP_DIR</code> 设为另一块磁盘上的目录。此案例当时为 MBR、31,029,460,992 字节，两个原分区必须与上表完全相同。</p>
+        <div class="command"><pre><code>cd /path/to/myscript
+TARGET=/dev/sdX
+BACKUP_DIR='/另一块磁盘/WR-UEFI-backup'
+
+lsblk -o NAME,PATH,TRAN,SIZE,MODEL,SERIAL,PTTYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS
+sudo udevadm info -q property -n "$TARGET"
+sudo blockdev --getsize64 "$TARGET"
+sudo sfdisk --dump "$TARGET"
+
+mkdir -p "$BACKUP_DIR"
+sudo sfdisk --dump "$TARGET" | tee "$BACKUP_DIR/partition-table.before.sfdisk"
+sudo dd if="$TARGET" of="$BACKUP_DIR/mbr.before.bin" bs=512 count=1 status=progress
+findmnt -rn -S "${TARGET}1"
+findmnt -rn -S "${TARGET}2"
+# 若上面列出了挂载，按实际挂载点卸载后再继续</code></pre></div>
+        <h5>追加分区并核验扇区</h5>
+        <p>本案例在空闲尾部追加分区，而不是转换 GPT。以下只适用于使用 <code>/dev/sdX</code> 命名的 USB 设备；追加后必须检查完整分区表、起点和扇区数，不能只看“命令成功”。</p>
+        <div class="command"><pre><code>printf 'start=7792640, size=262144, type=ef\n' | sudo sfdisk --append "$TARGET"
+sudo partprobe "$TARGET"
+sudo udevadm settle
+sudo sfdisk --dump "$TARGET"
+
+PART3="${TARGET}3"
+cat "/sys/class/block/$(basename "$PART3")/start"
+sudo blockdev --getsz "$PART3"
+
+# 检查第 1、2 分区原样保留；第 3 分区应为 start=7792640、size=262144、type=ef
+sudo dd if="$TARGET" of="$BACKUP_DIR/mbr.after.bin" bs=512 count=1 status=progress
+cmp -n 446 "$BACKUP_DIR/mbr.before.bin" "$BACKUP_DIR/mbr.after.bin"</code></pre></div>
+        <p><code>sfdisk</code> 输出确认第 1、2 分区布局未变；MBR 前 446 字节比较一致。<code>lsblk</code> 的扇区起点列在某些版本中不可用，本次用 <code>/sys/class/block/&lt;分区设备名&gt;/start</code> 和 <code>blockdev --getsz</code> 分别核对起点与大小。核对失败时不要格式化。</p>
+        <h5>格式化 ESP、复制并验证文件</h5>
+        <p>只有在确认新分区未挂载且大小、起点正确后才运行格式化。使用 <code>cp -r</code> 而不是 <code>cp -a</code>：FAT 不支持 Unix 所有权，保留所有者会报错。复制完成后在仍挂载时比较文件，再同步并卸载。</p>
+        <div class="command"><pre><code>ESP_SOURCE="$PWD/GLU_DCU_OS/EFI"
+ESP_MNT=$(mktemp -d)
+sudo mkfs.vfat -F 32 -n EFI "$PART3"
+sudo mount "$PART3" "$ESP_MNT"
+sudo mkdir -p "$ESP_MNT/EFI"
+sudo cp -r "$ESP_SOURCE/." "$ESP_MNT/EFI/"
+cmp "$ESP_SOURCE/BOOT/BOOTX64.EFI" "$ESP_MNT/EFI/BOOT/BOOTX64.EFI"
+cmp "$ESP_SOURCE/BOOT/grub.cfg" "$ESP_MNT/EFI/BOOT/grub.cfg"
+sha256sum "$ESP_SOURCE/BOOT/BOOTX64.EFI" "$ESP_MNT/EFI/BOOT/BOOTX64.EFI"
+sync
+sudo umount "$ESP_MNT"
+rmdir "$ESP_MNT"
+sudo fsck.vfat -n "$PART3"</code></pre></div>
+        <p>原 UEFI 盘制作时 FAT 检查通过，ESP 文件与当时的构建文件逐字节一致；后续为 GOP 问题重新构建了 EFI loader。当前设备上的文件状态以本节 2026-12-24 部署记录为准。原 <code>/dev/sda1</code>、<code>/dev/sda2</code> 最后恢复挂载到 <code>/media/tester/_</code> 和 <code>/media/tester/_usr_g</code>。</p>
+        <h5>启动结果与限制</h5>
+        <p>写实体盘前，使用仅包含该 U 盘分区数据的 QEMU 测试镜像副本、x64 OVMF、独立变量文件和 <code>snapshot=on</code> 验证；不得直通实体 U 盘。串口调试项启动后到达 <code>glc login:</code>。实体 U 盘尚未在目标机器完成重启验证。测试时须选择 UEFI USB 并关闭 Secure Boot；当前内核仍要求 <code>root=/dev/sda1</code>，若目标机枚举成其他设备名，根分区可能无法挂载。GRUB 能按 UUID 找内核，不代表内核会按 UUID 找根分区。完整构建与部署步骤见 <a href="../GLU_DCU_OS/README.md">GLU_DCU_OS/README.md</a>。</p>
+        <h5>GOP 更新后的实机部署记录（2026-12-24）</h5>
+        <p>本次仅更新 EFI 分区上的外部菜单 <code>EFI/BOOT/grub.cfg</code>，并保留旧文件备份 <code>grub.cfg.pre-gfxpayload-20261224-1049</code>。原指定路径 <code>/dev/sda</code> 在当前环境中不存在；重新核对设备后，实际目标为 Kingston DataTraveler 的 <code>/dev/sdb</code>，EFI 分区为 <code>/dev/sdb3</code>。设备名会变化，不可照抄。写入后目标配置与仓库文件的 SHA-256 一致：<code>ce6da394760d5838f4cdc0c896958411b9fdf8367e96ad88f832865f58a08c61</code>。这次尚未在目标机器重启测试。</p>
+        <div class="warning"><strong>实机显示问题记录：</strong>后续测试照片显示 GRUB 报 <code>no suitable video mode found</code>，且 <code>videoinfo</code> 的模式列表为空。核查发现上一版 standalone EFI 没有打包 UEFI GOP/视频模块；这可解释 GRUB 看不到 GOP 模式，但尚不能单独证明实体显示异常的全部原因。已在 <a href="../GLU_DCU_OS/build-efi.sh">GLU_DCU_OS/build-efi.sh</a> 加入 <code>efi_gop</code>、<code>efi_uga</code>、<code>video</code>、<code>video_fb</code>、<code>all_video</code> 与 <code>videoinfo</code>，并更新 stub 与菜单。新 EFI 的 SHA-256 为 <code>a4bba6d922687754fac94c6565073930fd26eee2ac26e7d0791d1cf781494d07</code>；隔离 QEMU + OVMF 的 <code>videoinfo</code> 已显示 EFI GOP 视频模式。但本次实体盘上的 <code>BOOTX64.EFI</code> 仍是旧文件（SHA-256 <code>ddbc07030f3d5e2de9114ca95e214d5dad4c04a627b1dfd209c8ddc1e9207e1d</code>），没有部署新版 loader；因此仅更新菜单不会包含新的 GOP 模块，也不能验证此次 GOP 修复。</div>
+        <p><code>gfxpayload=keep</code> 是 GRUB 菜单中的设置，应位于 <code>linux</code> 命令之前；它不是内核命令行参数，只能保留 GRUB 当前使用的图形模式，不会创建固件没有提供的模式。要实测新版 GOP 支持，需先确认并部署新版 <code>BOOTX64.EFI</code>，再在 GRUB 命令行执行 <code>videoinfo</code>：若仍为空，继续检查 GOP 模块加载、UEFI/CSM 设置、固件、显卡输出口及显示器连接；若 GRUB 已能列出模式但 Linux 启动后才黑屏，再检查旧内核的 framebuffer/显卡驱动与 EDID。不要未经验证就加 Linux <code>video=</code> 参数。</p>
 </section>
 <section class="chapter-group" id="references"><h3>03.08 参考资料</h3>
 <div id="sources" class="chapter-topic">
@@ -1557,7 +1615,7 @@ sudo dd if="$WORK/single-disk.img" of="$TARGET" bs=4M conv=fsync status=progress
     <li><a href="https://docs.yoctoproject.org/dev-manual/building.html">Yocto Project：构建与 initramfs</a> · <a href="https://www.windriver.com/resource/purpose-built-wind-river-linux-distribution">Wind River：定制 Linux 发行版构建指南</a></li>
   </ul>
 </div>
-<footer class="meta">UEFI_Summary.html · 本地离线学习资料 · 更新于 2026-12-22</footer>
+<footer class="meta">UEFI_Summary.html · 本地离线学习资料 · 更新于 2026-12-24</footer>
 </section>
 <script>
     document.querySelectorAll(".uefi-copy").forEach(function (button) {
