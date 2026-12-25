@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+case "$1" in
+    deconfig)
+        ifconfig "$interface" 0.0.0.0
+        ;;
+    bound|renew)
+        if [ -n "${subnet:-}" ]; then
+            ifconfig "$interface" "$ip" netmask "$subnet" up
+        else
+            ifconfig "$interface" "$ip" up
+        fi
+        if [ -n "${router:-}" ]; then
+            set -- $router
+            route add default gw "$1" dev "$interface"
+        fi
+        : > /etc/resolv.conf
+        for server in ${dns:-}; do
+            echo "nameserver $server" >> /etc/resolv.conf
+        done
+        : > /run/diag-dhcp-success
+        ;;
+esac

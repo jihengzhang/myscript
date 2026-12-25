@@ -1,0 +1,45 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -gt 1 ]; then
+    echo "Usage: diag-net [interface]" >&2
+    exit 1
+fi
+
+echo "Detected network interfaces:"
+ip link show
+if [ "$#" -eq 1 ]; then
+    iface=$1
+    case "$iface" in
+        *[!a-zA-Z0-9_.-]*|'') echo "Invalid interface name" >&2; exit 1 ;;
+    esac
+    [ -d "/sys/class/net/$iface" ] || { echo "Interface not found: $iface" >&2; exit 1; }
+else
+    iface=
+    for path in /sys/class/net/*; do
+        name=${path##*/}
+        [ "$name" = lo ] && continue
+        [ -e "$path/device" ] || continue
+        if [ -n "$iface" ]; then
+            echo "Multiple interfaces: choose one with diag-net INTERFACE." >&2
+            exit 1
+        fi
+        iface=$name
+    done
+    [ -n "$iface" ] || { echo "No network interface detected; driver may be unavailable." >&2; exit 1; }
+fi
+
+echo "Requesting DHCP on $iface (no lease renewal after this test)."
+ip link set "$iface" up
+rm -f /run/diag-dhcp-success
+udhcpc -f -q -n -t 3 -T 3 -i "$iface" -s /etc/udhcpc.script || {
+    echo "DHCP failed; check the cable, driver and DHCP server." >&2
+    exit 1
+}
+[ -f /run/diag-dhcp-success ] || {
+    echo "DHCP replied, but network configuration failed." >&2
+    exit 1
+}
+ip addr show "$iface"
+ip route show
+echo "DHCP succeeded. Use ping IP_ADDRESS to test a specific reachable host."

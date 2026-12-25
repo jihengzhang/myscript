@@ -1,0 +1,72 @@
+#!/bin/sh
+set -eu
+
+marker=$(cat /etc/diag-id)
+found=
+count=0
+mounted=0
+cleanup() {
+    if [ "$mounted" -eq 1 ]; then
+        umount /mnt/diag || echo "WARNING: could not unmount /mnt/diag." >&2
+    fi
+}
+trap cleanup EXIT
+for part in /sys/class/block/*; do
+    [ -f "$part/partition" ] || continue
+    name=${part##*/}
+    path=$(readlink -f "$part")
+    case "$path" in */usb[0-9]*/*) ;; *) continue ;; esac
+    parent=${path%/*}
+    [ -f "$parent/removable" ] || continue
+    [ "$(cat "$parent/removable")" = 1 ] || continue
+    dev=/dev/$name
+    [ -b "$dev" ] || continue
+    if grep -q "^$dev " /proc/mounts; then
+        echo "$dev is already mounted; refusing to run." >&2
+        exit 1
+    fi
+    if ! mount -t vfat -o ro "$dev" /mnt/diag 2>/dev/null; then
+        echo "Skipping $dev: not a readable FAT partition."
+        continue
+    fi
+    mounted=1
+    if [ -f /mnt/diag/GLUDIAG.ID ] && [ "$(cat /mnt/diag/GLUDIAG.ID)" = "$marker" ]; then
+        count=$((count + 1))
+        found=$dev
+    fi
+    umount /mnt/diag || { echo "Cannot unmount $dev." >&2; exit 1; }
+    mounted=0
+done
+
+[ "$count" -eq 1 ] || {
+    echo "Expected exactly one marked diagnostic partition, found $count; no write performed." >&2
+    exit 1
+}
+
+echo "Testing marked USB partition $found; other partitions will not be written."
+mount -t vfat -o rw "$found" /mnt/diag
+mounted=1
+[ -f /mnt/diag/GLUDIAG.ID ] && [ "$(cat /mnt/diag/GLUDIAG.ID)" = "$marker" ] || {
+    echo "Diagnostic marker changed; stopping." >&2
+    exit 1
+}
+dd if=/dev/urandom of=/tmp/glu-reference.bin bs=1024 count=1024
+testfile=$(mktemp /mnt/diag/GLUXXXXXX)
+testname=${testfile##*/}
+dd if=/tmp/glu-reference.bin of="$testfile" bs=4096 conv=fsync
+sync
+umount /mnt/diag
+mounted=0
+echo 3 > /proc/sys/vm/drop_caches
+mount -t vfat -o ro "$found" /mnt/diag
+mounted=1
+if cmp /tmp/glu-reference.bin "/mnt/diag/$testname"; then
+    echo "PASS: 1 MiB written, synced, unmounted and read back identically."
+else
+    echo "FAIL: read-back differs from the original." >&2
+    exit 1
+fi
+umount /mnt/diag
+mounted=0
+echo "Test file $testname remains on the diagnostic partition."
+echo "Check dmesg for USB resets or I/O errors; a passing comparison does not prove long-term reliability."
