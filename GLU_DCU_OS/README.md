@@ -2,6 +2,39 @@
 
 本文记录将现有 Wind River Linux 6.0.0.18 USB 系统盘增加 x86-64 UEFI 启动能力的实测步骤。它不是通用磁盘转换工具：目标盘布局不同、设备身份不确定、命令结果不符时都应停止。
 
+## 从原始镜像到当前状态
+
+以下是 `DCU5437777-02Rev2.img` 的实验记录，**不是其他 GLU 镜像已经验证的结果**。原始镜像约 3,990,454,272 字节，使用 MBR、两个 ext3 分区和 32 位 Wind River Linux 6.0.0.18；原启动方式按 Legacy BIOS 设计。后续构建、备份和隔离测试文件集中在 `GLU_DCU_OS/.build/`，该目录及测试镜像不作为项目源码提交。
+
+1. **分析与保护原盘**：只读检查分区表、文件系统、内核和原启动参数；备份 MBR 与分区表。在副本上实验，保留原分区布局，不直接转换为 GPT。原根分区 UUID 为 `4d4420dc-f869-4887-ae61-6dff5a776806`，`/usr/g` UUID 为 `23ddf0a2-f48f-42b5-83ee-d044b7d065eb`。
+2. **建立 UEFI 启动链**：构建独立的 x86-64 GRUB 2.12 `BOOTX64.EFI`，在 MBR 空闲空间追加 FAT32 EFI 分区，将 GRUB 菜单与启动文件写入 ESP。GRUB 通过根分区 UUID 找到原内核；原两个 ext3 分区和 BIOS 引导代码在分区改造时保留。未对原 BIOS 启动做最终实机回归测试。
+3. **排查 GRUB 显示**：旧版 EFI 程序缺少 GOP 视频模块，实机曾出现 `no suitable video mode found` 和 `videoinfo` 模式列表为空。新版加入 GOP 等模块，菜单在加载内核前设置 `gfxpayload=keep`；QEMU + OVMF 已能列出 GOP 模式。`gfxpayload` 是 GRUB 设置，不是 Linux 内核参数，也不能保证不同实机的显示驱动可用。
+4. **解决根分区定位**：实机曾以 `root=/dev/sda1` 启动后报 `VFS: Unable to mount root fs`。创建与目标系统用户空间匹配的 initramfs，等待 USB 并通过 `root=UUID=...` 找根分区，以只读方式挂载后切换到系统 init。首次实机进入 initramfs shell；QEMU 复现到目标 BusyBox 缺少 `[` 和 `echo`，修正为 shell 内建语法后，QEMU 到达 `glc login:`，实机也已进入系统。
+5. **更新并验证测试 U 盘**：分别为 ProductCode 和 Kingston DataTraveler 测试盘准备 EFI 文件及修正后的 initramfs，核对文件回读；两盘修改前后分别做过离线只读文件系统检查。Kingston 曾在挂载时断开并出现 `device offline`、日志及块设备 I/O 错误，即使后续检查通过，也不能据此认定介质或连接长期可靠。`No Caching mode page found` 通常只是缓存模式提示，不能单独作为 I/O 故障证据。
+6. **排查网络与图形**：目标机网络链路建立后可以 SSH 登录，但这不能证明 NFS 服务正常。QEMU 在断网条件下也出现 NFS 错误并能显示界面。实机 Xorg 的 VESA 驱动报告 `No V_BIOS found`、`no screens found`；确认存在 `/dev/fb0` 后，在隔离 QEMU 测试单屏 `fbdev` 配置，再写入两只测试 U 盘。**实机现已显示应用界面**；原 Xorg 配置保存在各盘 `/etc/X11/xorg.conf.pre-fbdev-20261225`。QEMU 和实机均有 `FBIOBLANK` 报错，QEMU 还出现 `FBIOPAN_DISPLAY` 警告，功能影响尚未完全确认。
+7. **排查触摸屏**：实机 USB `0eef:c002` 被识别为 eGalax 触摸屏，内核使用 `hid-multitouch`，Xorg 通过 `evdev` 注册为 touchscreen。读取输入事件时已观察到坐标变化、按下和抬起；但界面没有可见指针，触摸操作是否传到应用或坐标是否正确**尚未确认**。旧 Xorg 配置还加载串口 DMC 驱动并报告 `reset err`，不能据此断定它是 USB 触摸问题的原因；目标系统未找到 `xinput` 和 `xev`，后续需用兼容该 32 位旧系统的工具继续排查。
+
+QEMU 测试验证的是虚拟硬件环境，不等同于实体机的显示、触摸、网络或应用功能验证。实体机实验使用独立测试电脑；不同硬件和应用必须分别验证。
+
+## 2026-12-25：ES63XXX2 损坏镜像的实验启动盘
+
+- `5332268-4_ES63XXX1.img` 和 `5332268-4_ES63XXX2.img` 的离线只读检查均发现根分区有待恢复的日志及空闲计数不一致，第二分区 `/usr/g` 有目录损坏；根分区检查返回 0 不代表健康。两份原始镜像均未修复或修改。
+- 经用户确认，使用 XXX2 覆盖 ProductCode U 盘（当时为 `/dev/sdb`，序列号 `FC210FD207FFB`），完整镜像写入后回读 SHA-256 与原镜像一致；追加 128 MiB ESP，FAT UUID 为 `6395-456D`。EFI 程序、GLU 专用菜单和 initramfs 已卸载后回读比对，`fsck.vfat -n` 通过。
+- XXX2 的内核、initramfs 依赖程序与库和此前 GLU 测试版本一致，复用了其 initramfs。**没有修改 Linux 分区的 Xorg 配置**；此前写在这只 U 盘上的配置和备份已被整盘覆盖。
+- GLU 菜单保存在 `grub-glu-5332268.cfg`，部署时须作为 ESP 上的 `EFI/BOOT/grub.cfg` 使用；`EFI/BOOT/grub.cfg` 仍是原 DCU 镜像的菜单，不可混用。initramfs 含目标系统库，不提交 Git；应使用 `build-initramfs.sh` 和匹配的 Wind River 根文件系统重新生成。
+- 从该启动盘构造的隔离 QEMU 副本使用串口调试菜单、独立 OVMF 变量和 `snapshot=on`，禁用网络；虚拟机到达 `glc login:`，但启动脚本报告 `./start_glc.sh: No such file or directory`，应用未验证。日志位于 `.build/es63xxx2-qemu.log`。QEMU 的根分区日志恢复只发生在快照中；实机启动时即使初始按只读挂载，ext3 日志恢复仍可能向 U 盘写入。
+- 此盘仅用于实验，实机启动、显示、触摸和应用均未验证。EFI 程序未签名，需关闭 Secure Boot；若显示异常，注意镜像保留了原始多屏 Xorg 配置。
+
+## 更换 GLU 镜像时的检查顺序
+
+1. **保留原件和备份**：先确认新镜像来源、大小和校验值，保留只读原件；建立独立副本，在副本中进行改动。不要将大容量 `.img` 或 `.build/` 中间文件加入 Git。
+2. **重新分析布局和系统**：检查 MBR/GPT、扇区大小、每个分区的起点和末尾、文件系统、空闲空间、内核架构及版本、原始引导方式和参数；检查根分区、其他挂载分区、`/etc/fstab`、GRUB 配置与现有 initramfs。不能照搬本案例扇区号、UUID、内核路径或启动参数。
+3. **决定启动方案**：确认目标固件、Secure Boot、内核与 GRUB 兼容性；检查现有 ESP 或经核实的空闲空间，再决定是否建立 EFI 分区。若使用本项目的 GRUB 菜单，须按新镜像更新各启动项中的根分区 UUID 和内核路径，并检查其他挂载引用；`initramfs/init` 从内核命令行读取 UUID，并未写死本案例 UUID。若内核、模块或用户空间发生变化，应检查 initramfs 的架构、依赖和驱动兼容性，必要时使用新系统的匹配文件重建并验证。
+4. **先隔离测试再写盘**：使用单独的 QEMU 镜像副本、OVMF 变量文件、虚拟 USB 和串口日志；先验证引导、根分区及其他必需分区，再测试应用。QEMU 临时运行用 `snapshot=on`；修改副本本身必须明确记录并校验，绝不直通实体盘。
+5. **逐项部署和实测**：写入前重新核对目标磁盘型号、序列号、容量、挂载点及分区表，并确认备份；卸载相关分区后操作。完成后卸载再只读回读比较文件，并检查文件系统。实机分别记录 GRUB、内核、网络、Xorg、输入设备和应用结果；原配置先备份，`xorg-fbdev.patch` 只有在新配置确实匹配且测试通过时才可考虑使用。
+
+整盘 DD 克隆会复制分区表、文件系统 UUID 和 PARTUUID；多只克隆盘同时连接可能导致定位歧义。对经核实的本案例 MBR 布局，可考虑只复制从磁盘开头到**最后所需分区末尾**的区间制作较小整盘镜像，但须先确认后面没有其他分区、引导数据或需要保留的扇区，目标盘容量也必须足够；其他布局（尤其 GPT）不能直接套用。
+
 ## 方案与文件
 
 保留原 MBR 和两个 ext3 分区，只在盘尾空闲区域新增 128 MiB FAT32 分区（MBR 类型 `0xEF`）。启动链为：
@@ -22,7 +55,7 @@ x86-64 UEFI
 | 第 2 分区 | 6,265,350 | 1,526,175 | Linux / ext3 | `/usr/g` |
 | 第 3 分区 | 7,792,640 | 262,144 | MBR `0xEF` / FAT32 | EFI 启动文件，128 MiB |
 
-首分区从扇区 1 开始，不能直接转换成 GPT；转换会涉及移动或重建现有分区。此方案没有改写两个 ext3 文件系统，也没有实机复测 BIOS 启动。
+首分区从扇区 1 开始，不能直接转换成 GPT；转换会涉及移动或重建现有分区。追加 EFI 分区时没有格式化或改写两个 ext3 文件系统；后续为显示试验修改了根分区的 Xorg 配置。没有实机复测 BIOS 启动。
 本次使用 GRUB 2.12，是因为系统自带 GRUB 2.06 在本案例的 x64 OVMF 与 32 位内核组合中未能加载内核。
 
 - `build-efi.sh`：从已构建的 GRUB 2.12 build tree 生成独立 EFI 程序，输出到 `GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI`。
@@ -99,7 +132,7 @@ sha256sum "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI" "$REPO_ROOT/GLU_DCU_OS/EF
 
 `gfxpayload` 是 GRUB 环境变量，不是 Linux 内核参数。`keep` 只能让内核沿用 GRUB 当前使用的图形模式，不会为固件创建或补充显示模式。2026-12-24 GOP 版 loader 已部署到先前的 Kingston U 盘；其旧 loader 备份留在实体 ESP，旧备份不纳入项目。新版 loader SHA-256 与本目录构建文件一致：`a4bba6d922687754fac94c6565073930fd26eee2ac26e7d0791d1cf781494d07`。
 
-随后用一只可丢弃的克隆 U 盘试验 initramfs：其第一、二分区分别仍为根 ext3 和 `/usr/g`，新增 128 MiB FAT32 ESP。新的 EFI 菜单使用 `root=UUID=4d4420dc-f869-4887-ae61-6dff5a776806`；initramfs 等待并用 `findfs` 解析 UUID、以只读方式挂载 ext3 根分区，再 `switch_root` 到 Wind River 的 `/sbin/init`。试验盘上的根分区与 `/usr/g` 曾通过离线只读 `e2fsck -fn`；ESP 上 EFI、菜单和旧 initramfs 的回读校验一致，临时文件读写测试及 `fsck.vfat -n` 通过。新菜单保留 EFI 程序启动时的 ESP 设备于 `$esp`，无需把此 ESP 的 FAT UUID 写死在菜单里。实机进入了 initramfs shell；隔离 QEMU 复现后发现目标 BusyBox 不含 `[` 和 `echo`，修正脚本后虚拟机已到达 `glc login:`。修正版本尚未写入实体盘或在目标机验证；`root=PARTUUID=54292f90-01` 尚未作为回退方案部署。
+随后用一只可丢弃的克隆 U 盘试验 initramfs：其第一、二分区分别仍为根 ext3 和 `/usr/g`，新增 128 MiB FAT32 ESP。新的 EFI 菜单使用 `root=UUID=4d4420dc-f869-4887-ae61-6dff5a776806`；initramfs 等待并用 `findfs` 解析 UUID、以只读方式挂载 ext3 根分区，再 `switch_root` 到 Wind River 的 `/sbin/init`。试验盘上的根分区与 `/usr/g` 曾通过离线只读 `e2fsck -fn`；ESP 上 EFI、菜单和旧 initramfs 的回读校验一致，临时文件读写测试及 `fsck.vfat -n` 通过。新菜单保留 EFI 程序启动时的 ESP 设备于 `$esp`，无需把此 ESP 的 FAT UUID 写死在菜单里。实机进入了 initramfs shell；隔离 QEMU 复现后发现目标 BusyBox 不含 `[` 和 `echo`，修正脚本后虚拟机已到达 `glc login:`，目标机也已用修正版进入系统；`root=PARTUUID=54292f90-01` 尚未作为回退方案部署。
 
 ### Wind River initramfs 试验
 
@@ -117,7 +150,15 @@ rmdir "$ROOTFS_MNT"
 
 `build-initramfs.sh` 使用目标系统的 32 位 BusyBox、`findfs`、`mount` 和运行库，生成 cpio.gz 到 `GLU_DCU_OS/.build/wrl-initramfs-3.10.62.cpio.gz`；该目录被忽略，不把从 Wind River 系统复制出的用户空间二进制提交到仓库。`initramfs/init` 接受 `root=UUID=` / `root=PARTUUID=`，等待最多约 30 秒，找到后只读挂载 ext3 根分区并切换到真实 init；目前仅验证了 UUID 路径。当前菜单从启动 ESP 加载 initramfs，不依赖固定的 ESP UUID。
 
-这次新测试盘制作时枚举为 `/dev/sdc`，第 3 分区几何为 `start=7792640,size=262144,type=ef`，ESP UUID 为 `C056-C95F`。菜单 SHA-256 为 `84efbc50e62e979cd16a1ea94bb4fdbdc77179aacb6cd4dd9a771c89ca1424ab`；实体盘旧 initramfs SHA-256 为 `85827b5a9679b9d5ab37344acec4bd496a254cc29cf4603fccb57db881eaf4ef`，该版本存在上述 BusyBox 问题。修正后的 QEMU 测试归档 SHA-256 为 `a903f2d4c4d01d8f858b5c69f1a4c761f47c3e09d76d989e12c8fa6a73b64a4d`，尚未部署实体盘；重建归档不保证哈希相同。设备名会变化，操作前必须重新核验型号、序列号、容量和分区表。曾观测到 USB reset/device offline 及块设备读写 I/O 错误；initramfs 可处理设备枚举延迟、按 UUID 找根并减少早期根分区写入，但不能修复文件系统损坏，也不能防止 USB 断连或硬件 I/O 故障。若日志再次出现 `device offline`、`I/O error` 或文件系统 remount-ro，应先排查端口、连接和介质，停止启动盘写入；不要在仍挂载时拔盘。
+这次新测试盘制作时枚举为 `/dev/sdc`，第 3 分区几何为 `start=7792640,size=262144,type=ef`，ESP UUID 为 `C056-C95F`。菜单 SHA-256 为 `84efbc50e62e979cd16a1ea94bb4fdbdc77179aacb6cd4dd9a771c89ca1424ab`；旧 initramfs SHA-256 为 `85827b5a9679b9d5ab37344acec4bd496a254cc29cf4603fccb57db881eaf4ef`，该版本存在上述 BusyBox 问题。修正后的 QEMU 测试归档 SHA-256 为 `a903f2d4c4d01d8f858b5c69f1a4c761f47c3e09d76d989e12c8fa6a73b64a4d`；2026-12-25 两只实体测试盘均已更新或确认该版本，重建归档不保证哈希相同。设备名会变化，操作前必须重新核验型号、序列号、容量和分区表。曾观测到 USB reset/device offline 及块设备读写 I/O 错误；initramfs 可处理设备枚举延迟、按 UUID 找根并减少早期根分区写入，但不能修复文件系统损坏，也不能防止 USB 断连或硬件 I/O 故障。若日志再次出现 `device offline`、`I/O error` 或文件系统 remount-ro，应先排查端口、连接和介质，停止启动盘写入；不要在仍挂载时拔盘。
+
+### Xorg 单屏 fbdev 试验（2026-12-25）
+
+目标机使用修正后的 initramfs 进入系统并可通过 SSH 登录，但原 Xorg 配置的 VESA 屏幕报告 `No V_BIOS found`、`no screens found`。目标机 `/proc/fb` 显示 `EFI VGA`，`/dev/fb0` 存在，先后记录过 800x600x32 和 640x480x32；未看到 `/dev/dri`。`xorg-fbdev.patch` 仅针对原 `xorg.conf` 的 `ServerLayout`，把三个屏幕改为单独使用原有的 `Screen2`/`Card2`（`fbdev`），保留原输入设备配置。此补丁只适用于与原文件匹配的配置；应先备份并用 `patch --dry-run` 检查，不能盲目应用于其他设备。
+
+隔离 QEMU 使用 EFI framebuffer 800x600x24 时，Xorg 日志确认 `FBDEV(0): hardware: EFI VGA` 并显示应用界面，但同时有 `FBIOBLANK: Invalid argument` 和 `FBIOPAN_DISPLAY: Invalid argument`；离线网络下 NFS 和应用配置仍有错误。QEMU 不等同于目标机的 32 位像素 framebuffer，也不能验证触摸、设备控制、显示完整性或应用安全。不得用于患者或实际操作。
+
+两只测试 U 盘已写入该 Xorg 修改，原配置保存在各自根分区的 `/etc/X11/xorg.conf.pre-fbdev-20261225`；修改后卸载再只读挂载回读一致。两盘的修正 initramfs 也已回读确认一致；旧版 initramfs 的备份保留在 ProductCode 测试盘 ESP。两盘修改前后 ext3 和 FAT 离线只读检查通过；其中 Kingston 盘曾发生 USB 离线及 I/O 错误，检查通过不保证硬件可靠。实机已显示界面，触摸和应用功能尚未完全验证；测试前不要同时连接 UUID 相同的克隆盘。
 
 测试新 EFI 文件时，在 GRUB 菜单按 `c` 进入命令行运行：
 
@@ -129,7 +170,7 @@ videoinfo
 
 ## 先在虚拟机验证
 
-安装 QEMU 和 OVMF 固件（例如 Debian/Ubuntu 包 `qemu-system-x86`、`ovmf`）。先按第 03 章 03.07.01 的流程，在磁盘镜像副本中追加 ESP，再用 QEMU + x64 OVMF、独立变量文件和 `snapshot=on` 验证；只连接测试镜像副本，不直通实体 U 盘。修正后的 initramfs 在该隔离环境中成功挂载根分区并到达 `glc login:`；网络关闭和虚拟硬件环境下仍有应用、NFS 等错误，不能代表实体硬件或应用验证。GOP 模块更新后另用仅含 ESP 的虚拟 USB 检查 `videoinfo`，OVMF 列出了多个 EFI GOP 模式。修正后的 initramfs 尚未部署实体盘。
+安装 QEMU 和 OVMF 固件（例如 Debian/Ubuntu 包 `qemu-system-x86`、`ovmf`）。先按第 03 章 03.07.01 的流程，在磁盘镜像副本中追加 ESP，再用 QEMU + x64 OVMF、独立变量文件和 `snapshot=on` 验证；只连接测试镜像副本，不直通实体 U 盘。修正后的 initramfs 在该隔离环境中成功挂载根分区并到达 `glc login:`；网络关闭和虚拟硬件环境下仍有应用、NFS 等错误，不能代表实体硬件或应用验证。GOP 模块更新后另用仅含 ESP 的虚拟 USB 检查 `videoinfo`，OVMF 列出了多个 EFI GOP 模式。修正后的 initramfs 和单屏 fbdev 配置已用于目标机启动并显示界面；触摸和应用功能仍待验证。
 
 ## 写入实体 USB
 
@@ -214,11 +255,11 @@ findmnt -rn -M /media/tester/_
 findmnt -rn -M /media/tester/_usr_g
 ```
 
-本次已将两个 ext3 分区恢复为读写挂载。
+挂载状态取决于当前操作；本次最终更新两只测试 U 盘后，均已卸载以便安全移除。
 
 ## 启动限制与后续改进
 
-- 在目标机固件菜单选择 UEFI USB，并关闭 Secure Boot；新菜单使用 initramfs 按根文件系统 UUID 寻找 ext3 分区、只读挂载后切换到 Wind River init。修正版目前仅在 QEMU 验证，尚未部署实体盘或实机验证。
+- 在目标机固件菜单选择 UEFI USB，并关闭 Secure Boot；新菜单使用 initramfs 按根文件系统 UUID 寻找 ext3 分区、只读挂载后切换到 Wind River init。修正版已用于目标机启动，单屏 fbdev 已显示应用界面；触摸和应用功能仍待验证。
 - initramfs 能解决设备名变化和 USB 枚举延迟，不会修复 ext 元数据错误或硬件 I/O 故障。此前日志有 USB reset/device offline 及块设备 I/O 错误；拔盘前必须卸载，若再次掉线应先排查端口、连接和介质。
 - 若 initramfs 试验无法完成启动，下一步才测试内核原生支持的 MBR `root=PARTUUID=54292f90-01`（不加载 initramfs）；整盘 DD 克隆会复制 PARTUUID，同机连接多个克隆时可能有歧义。
 - 旧内核为 32 位，而 EFI GRUB 为 x86-64；QEMU 已证明本案例可以启动到登录提示，但 EFI runtime 有 32/64 位限制，且虚拟机不能验证目标硬件驱动和应用。

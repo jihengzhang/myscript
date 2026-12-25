@@ -1,0 +1,53 @@
+[iga_revo_dcu.12_hino]umeda32-1[tmp]% mkdir /work/tmp/original /work/tmp/modified
+[iga_revo_dcu.12_hino]umeda32-1[tmp]% cd /work/tmp/original
+/work/tmp/original
+[iga_revo_dcu.12_hino]umeda32-1[original]% bzip2 -dc /vobs/dcu/os/wrlinux6_glu/release/intel-x86-32-glibc-std-sato-standard-dist.tar.bz2 | sudo tar -xpf -
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo find . -type f -exec md5sum {} \; > ../original.md5
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo find . -type f -exec ls -ltr {} \; > ../original.file
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo find . -type d -exec ls -ld {} \; > ../original.dir
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo find . -type l -exec readlink {} \; > ../original.link
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo mv boot/grub/menu.lst boot/grub/menu.lst.org
+[iga_revo_dcu.12_hino]umeda32-1[original]% cp -pf /vobs/dcu/os/wrlinux6_glu/image_final/boot/grub/menu.lst ../.
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo cp -pf ../menu.lst boot/grub/menu.lst
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo chmod --reference boot/grub/menu.lst.org boot/grub/menu.lst
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo chown --reference boot/grub/menu.lst.org boot/grub/menu.lst
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo diff boot/grub/menu.lst.org boot/grub/menu.lst
+129c129
+< kernel                /boot/bzImage root=/dev/sda1 readonlyroot  reboot=acpi rootdelay=1
+---
+> kernel                /boot/bzImage root=/dev/sda1 readonlyroot  reboot=acpi rootdelay=1 intel_idle.max_cstate=1
+135c135
+< kernel                /boot/bzImage root=/dev/sda1 readonlyroot  reboot=acpi rootdelay=1 GLC_VENDOR_MODE=true
+---
+> kernel                /boot/bzImage root=/dev/sda1 readonlyroot  reboot=acpi rootdelay=1 intel_idle.max_cstate=1 GLC_VENDOR_MODE=true
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo rm -f boot/grub/menu.lst.org
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo tar -cpf ../intel-x86-32-glibc-std-sato-standard-dist.tar .
+[iga_revo_dcu.12_hino]umeda32-1[original]% sudo bzip2 ../intel-x86-32-glibc-std-sato-standard-dist.tar
+[iga_revo_dcu.12_hino]umeda32-1[original]% cd /work/tmp/modified
+/work/tmp/modified
+[iga_revo_dcu.12_hino]umeda32-1[modified]% sudo bzip2 -dc ../intel-x86-32-glibc-std-sato-standard-dist.tar.bz2 | sudo tar -xpf -
+[iga_revo_dcu.12_hino]umeda32-1[modified]% sudo find . -type f -exec md5sum {} \; > ../modified.md5
+[iga_revo_dcu.12_hino]umeda32-1[modified]% sudo find . -type f -exec ls -ltr {} \; > ../modified.file
+[iga_revo_dcu.12_hino]umeda32-1[modified]% sudo find . -type d -exec ls -ld {} \; > ../modified.dir
+[iga_revo_dcu.12_hino]umeda32-1[modified]% sudo find . -type l -exec readlink {} \; > ../modified.link
+[iga_revo_dcu.12_hino]umeda32-1[modified]% cd /work/tmp
+/work/tmp
+[iga_revo_dcu.12_hino]umeda32-1[tmp]% diff original.md5 modified.md5
+26095c26095
+< 96a5d7ea08ddef764a790e32826a6e2d  ./boot/grub/menu.lst
+---
+> f6deb8c42f16198d1840c9b86f6704af  ./boot/grub/menu.lst
+[iga_revo_dcu.12_hino]umeda32-1[tmp]% diff original.file modified.file
+26095c26095
+< -rw-r--r-- 1 root root 3927 Nov  1  2015 ./boot/grub/menu.lst
+---
+> -rw-r--r-- 1 root root 3975 Jun  8 13:54 ./boot/grub/menu.lst
+[iga_revo_dcu.12_hino]umeda32-1[tmp]% diff original.dir modified.dir
+2649c2649
+< drw-r--r-- 2 root root 4096 Nov  2  2015 ./boot/grub
+---
+> drw-r--r-- 2 root root 4096 Jun  8 14:42 ./boot/grub
+[iga_revo_dcu.12_hino]umeda32-1[tmp]% diff original.link modified.link
+[iga_revo_dcu.12_hino]umeda32-1[tmp]% cp -p intel-x86-32-glibc-std-sato-standard-dist.tar.bz2 /vobs/dcu/os/wrlinux6_glu/release/intel-x86-32-glibc-std-sato-standard-dist.tar.bz2
+cp: overwrite `/vobs/dcu/os/wrlinux6_glu/release/intel-x86-32-glibc-std-sato-standard-dist.tar.bz2'? y
+[iga_revo_dcu.12_hino]umeda32-1[tmp]%

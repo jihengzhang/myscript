@@ -1,0 +1,7 @@
+[ctuser@fusuma 5332268-4ADF_r3]$ date
+Tue Jun 13 21:05:44 JST 2017
+[ctuser@fusuma 5332268-4ADF_r3]$ md5sum intel-x86-32-glibc-std-sato-standard-dist.tar.bz2
+86dd18e623471fa897dc67139157034c  intel-x86-32-glibc-std-sato-standard-dist.tar.bz2
+[ctuser@fusuma 5332268-4ADF_r3]$ ls -ltr intel-x86-32-glibc-std-sato-standard-dist.tar.bz2
+-r--r--r-- 1 ctuser ctuser 404821238 Jun 13 20:57 intel-x86-32-glibc-std-sato-standard-dist.tar.bz2
+[ctuser@fusuma 5332268-4ADF_r3]$

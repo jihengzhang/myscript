@@ -1,0 +1,20 @@
+##### Installed Information #####
+[GRUB]
+[Start-Finish]  Mon Jun  1 12:00:00 UTC 2015 - Mon Jun  1 12:09:45 UTC 2015
+[OS file]   86dd18e623471fa897dc67139157034c  /windows/os.tar.bz2
+[Appl file] Not exist. Skipped this installation step.
+[Disk info]
+Disk /dev/sda: 3990 MB, 3990454272 bytes, 7793856 sectors
+Units = sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disk label type: dos
+Disk identifier: 0x54292f90
+   Device Boot      Start         End      Blocks   Id  System
+/dev/sda1               1     6265349     3132674+  83  Linux
+/dev/sda2         6265350     7791524      763087+  83  Linux
+Filesystem     1K-blocks    Used Available Use% Mounted on
+/dev/sda1        3083472 1406120   1520720  49% /mnt
+/dev/sda2         751076   40544    672380   6% /media
+/dev/sda1 1285561188 Bytes use, /dev/sda2 23694603 Bytes use
+#################################
