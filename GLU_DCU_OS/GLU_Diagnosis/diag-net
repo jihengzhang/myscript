@@ -2,10 +2,128 @@
 set -eu
 
 if [ "$#" -gt 1 ]; then
-    echo "Usage: diag-net [interface]" >&2
+    echo "Usage: diag-net [--info|interface]" >&2
     exit 1
 fi
 
+print_attributes() {
+    dir=$1
+    shift
+    for attribute do
+        if [ -r "$dir/$attribute" ]; then
+            if value=$(cat "$dir/$attribute" 2>&1); then
+                printf '  %s: %s\n' "$attribute" "$value"
+            else
+                printf '  %s: unable to read: %s\n' "$attribute" "$value"
+            fi
+        fi
+    done
+}
+
+print_driver() {
+    device=$1
+    if [ -L "$device/driver" ]; then
+        driver=$(readlink -f "$device/driver")
+        printf '  driver: %s\n' "$driver"
+        if [ -L "$device/driver/module" ]; then
+            module=$(readlink -f "$device/driver/module")
+            printf '  driver module: %s\n' "$module"
+            print_attributes "$module" version srcversion
+        else
+            echo "  driver module: not exposed (may be built into kernel)"
+        fi
+    else
+        echo "  driver: none bound"
+    fi
+}
+
+echo "=== Kernel ==="
+uname -a
+if [ -r /proc/cmdline ]; then
+    printf 'Kernel command line: '
+    cat /proc/cmdline
+fi
+
+echo
+echo "=== PCI network controllers (including unbound devices) ==="
+pci_found=0
+for device in /sys/bus/pci/devices/*; do
+    [ -r "$device/class" ] || continue
+    class=$(cat "$device/class")
+    case "$class" in
+        0x02????) ;;
+        *) continue ;;
+    esac
+    pci_found=1
+    printf '\nPCI device %s:\n' "${device##*/}"
+    print_attributes "$device" class vendor device subsystem_vendor \
+        subsystem_device revision irq numa_node modalias \
+        current_link_speed current_link_width max_link_speed max_link_width
+    print_driver "$device"
+    interfaces=
+    for net in "$device"/net/*; do
+        [ -e "$net" ] || continue
+        interfaces="$interfaces ${net##*/}"
+    done
+    printf '  network interfaces:%s\n' "${interfaces:- none}"
+done
+[ "$pci_found" -eq 1 ] || echo "No PCI network controller reported by sysfs."
+
+echo
+echo "=== Network interface hardware and link information ==="
+for path in /sys/class/net/*; do
+    [ -d "$path" ] || continue
+    name=${path##*/}
+    [ "$name" = lo ] && continue
+    printf '\nInterface %s:\n' "$name"
+    print_attributes "$path" address addr_assign_type ifindex iflink type mtu \
+        operstate carrier carrier_changes speed duplex
+    if [ -e "$path/device" ]; then
+        device=$(readlink -f "$path/device")
+        printf '  device path: %s\n' "$device"
+        print_attributes "$device" uevent vendor device subsystem_vendor \
+            subsystem_device revision modalias
+        print_driver "$device"
+        parent=$device
+        while [ "$parent" != /sys ] && [ "$parent" != / ]; do
+            if [ -r "$parent/idVendor" ] && [ -r "$parent/idProduct" ]; then
+                printf '  USB device: %s\n' "$parent"
+                print_attributes "$parent" idVendor idProduct bcdDevice \
+                    manufacturer product serial
+                break
+            fi
+            parent=${parent%/*}
+        done
+    else
+        echo "  device: no physical device link (possibly virtual)"
+    fi
+    if command -v ethtool >/dev/null 2>&1; then
+        echo "  ethtool driver details:"
+        ethtool -i "$name" || echo "  ethtool driver query failed."
+        echo "  ethtool link details:"
+        ethtool "$name" || echo "  ethtool link query failed."
+    fi
+done
+if ! command -v ethtool >/dev/null 2>&1; then
+    echo "ethtool is not available; sysfs information is shown above."
+fi
+
+echo
+echo "=== Network-related kernel messages ==="
+if kernel_log=$(dmesg 2>&1); then
+    printf '%s\n' "$kernel_log" | grep -iE \
+        'ethernet|network|firmware|igb|igc|e1000|r8169|r8168|r8125|ixgbe|link is (up|down)' \
+        || echo "No matching network-related messages."
+else
+    printf 'Cannot read kernel messages: %s\n' "$kernel_log" >&2
+fi
+
+if [ "${1:-}" = --info ]; then
+    echo "Information-only mode: no DHCP request made."
+    exit 0
+fi
+
+echo
 echo "Detected network interfaces:"
 ip link show
 if [ "$#" -eq 1 ]; then
