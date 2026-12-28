@@ -33,27 +33,23 @@ GRUB 菜单提供正常启动、vendor mode 和串口调试三个入口。EFI lo
 
 ## 准备 GRUB 构建环境
 
-准备 C 编译器、`make`、`bison`、`flex` 等 GRUB 构建依赖，以及分区/文件系统工具 `util-linux`、`parted`、`dosfstools`。Debian/Ubuntu 可先安装：
+准备 C 编译器、`make`、`bison`、`flex`、`gnupg` 等 GRUB 构建依赖，以及分区/文件系统工具 `util-linux`、`parted`、`dosfstools`。Debian/Ubuntu 可先安装：
 
 ```sh
-sudo apt-get install build-essential bison flex util-linux parted dosfstools
+sudo apt-get install build-essential bison flex gnupg util-linux parted dosfstools
 ```
 
-源码包、签名、GNU keyring、源码树和构建目录均放在 `GLU_DCU_OS/.build/`，该目录已由 `.gitignore` 排除。从 GNU 发布站点下载并使用隔离 keyring 验证：
+GRUB 源码包、签名和 GNU keyring 归档在 `GLU_DCU_OS/src/grub-2.12/`；解压后的源码树与构建目录放在已忽略的 `GLU_DCU_OS/.build/`。构建前使用隔离 keyring 验证归档：
 
 ```sh
 REPO_ROOT=$(git rev-parse --show-toplevel)
 WORK="$REPO_ROOT/GLU_DCU_OS/.build"
+SRC="$REPO_ROOT/GLU_DCU_OS/src/grub-2.12"
 mkdir -p -m 700 "$WORK/gnupg"
-curl --fail --location --output "$WORK/grub-2.12.tar.xz" \
-  https://ftp.gnu.org/gnu/grub/grub-2.12.tar.xz
-curl --fail --location --output "$WORK/grub-2.12.tar.xz.sig" \
-  https://ftp.gnu.org/gnu/grub/grub-2.12.tar.xz.sig
-curl --fail --location --output "$WORK/gnu-keyring.gpg" \
-  https://ftp.gnu.org/gnu/gnu-keyring.gpg
-gpg --batch --homedir "$WORK/gnupg" --import "$WORK/gnu-keyring.gpg"
+gpg --batch --homedir "$WORK/gnupg" --import "$SRC/gnu-keyring.gpg"
 gpg --batch --homedir "$WORK/gnupg" \
-  --verify "$WORK/grub-2.12.tar.xz.sig" "$WORK/grub-2.12.tar.xz"
+  --verify "$SRC/grub-2.12.tar.xz.sig" "$SRC/grub-2.12.tar.xz"
+sha256sum "$SRC/grub-2.12.tar.xz" "$SRC/grub-2.12.tar.xz.sig" "$SRC/gnu-keyring.gpg"
 ```
 
 注意：本次签名检查显示签名匹配，但签名密钥已过期；“Good signature”本身不足以证明密钥当前可信，应独立核验密钥指纹、有效期和来源。若无法建立对签名密钥的信任，应停止并先验证发布来源。
@@ -63,7 +59,7 @@ GRUB 2.12 发布包缺少 `grub-core/extra_deps.lst`。本次按对应上游 `gr
 ```sh
 REPO_ROOT=$(git rev-parse --show-toplevel)
 WORK="$REPO_ROOT/GLU_DCU_OS/.build"
-GRUB_ARCHIVE='/实际路径/grub-2.12.tar.xz'
+GRUB_ARCHIVE="$REPO_ROOT/GLU_DCU_OS/src/grub-2.12/grub-2.12.tar.xz"
 
 mkdir -p "$WORK"
 tar -xf "$GRUB_ARCHIVE" -C "$WORK"
@@ -215,6 +211,29 @@ findmnt -rn -M /media/tester/_usr_g
 ```
 
 本次已将两个 ext3 分区恢复为读写挂载。
+
+## DCU 的 Xorg 单屏 fbdev 配置
+
+DCU 实测中，原 Xorg VESA 屏幕曾报 `No V_BIOS found` 和 `no screens found`。目标系统可见 `/proc/fb` 中的 `EFI VGA` 和 `/dev/fb0`，且未发现 `/dev/dri`。`xorg-fbdev.patch` 只改 `ServerLayout`：由三个横向排列的 Screen 改为单独启用原有 `Screen2`；`Screen2` 对应 fbdev 配置，输入设备部分保持不变。补丁依赖原 `xorg.conf` 与补丁上下文完全匹配，不能直接套用到其他镜像或设备。
+
+只在已核验、已挂载的测试盘根分区上操作。先设定挂载路径并检查目标配置，再 dry-run、备份、应用和复核：
+
+```sh
+REPO_ROOT=$(git rev-parse --show-toplevel)
+ROOTFS='/mnt/已核验的DCU测试盘根分区'
+XORG_DIR="$ROOTFS/etc/X11"
+XORG_CONF="$XORG_DIR/xorg.conf"
+XORG_BACKUP="$XORG_DIR/xorg.conf.pre-fbdev-20261225"
+
+test -f "$XORG_CONF"
+test ! -e "$XORG_BACKUP"
+patch --dry-run --directory="$XORG_DIR" -p0 < "$REPO_ROOT/GLU_DCU_OS/xorg-fbdev.patch"
+cp -p "$XORG_CONF" "$XORG_BACKUP"
+patch --directory="$XORG_DIR" -p0 < "$REPO_ROOT/GLU_DCU_OS/xorg-fbdev.patch"
+diff -u "$XORG_BACKUP" "$XORG_CONF"
+```
+
+若 dry-run 失败，停止且不要修改配置；若应用后验证不符，用备份恢复原文件。最后的 `diff` 应显示预期的屏幕布局差异并返回状态码 1；若无预期差异或返回其他错误，应停止并检查。记录目标镜像、测试盘身份、配置备份和修改后校验结果。2026-12-25 两只测试 U 盘使用该单屏配置，备份名为 `xorg.conf.pre-fbdev-20261225`；实机已显示界面，但触摸与应用功能仍未完全验证。隔离 QEMU 曾报告 `FBIOBLANK` 和 `FBIOPAN_DISPLAY` 错误，虚拟显示结果不能替代实机验证。
 
 ## 启动限制与后续改进
 
