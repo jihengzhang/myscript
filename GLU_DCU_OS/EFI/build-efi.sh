@@ -4,7 +4,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 GRUB_BUILD_DIR=${GRUB_BUILD_DIR:-"$ROOT/.build/grub-2.12/build"}
 TOOL=$GRUB_BUILD_DIR/grub-mkstandalone
-EFI_OUTPUT_DIR=$ROOT/EFI/BOOT
+EFI_OUTPUT_DIR=$ROOT/BOOT
 
 if [ ! -x "$TOOL" ]; then
   printf 'GRUB 2.12 build tool not found: %s\n' "$TOOL" >&2

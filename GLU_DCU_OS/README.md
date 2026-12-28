@@ -4,7 +4,7 @@
 
 ## 从原始镜像到当前状态
 
-以下是 `DCU5437777-02Rev2.img` 的实验记录，**不是其他 GLU 镜像已经验证的结果**。原始镜像约 3,990,454,272 字节，使用 MBR、两个 ext3 分区和 32 位 Wind River Linux 6.0.0.18；原启动方式按 Legacy BIOS 设计。后续构建、备份和隔离测试文件集中在 `GLU_DCU_OS/.build/`，该目录及测试镜像不作为项目源码提交。
+以下是 `DCU/DCU5437777-02Rev2.img` 的实验记录，**不是其他 GLU 镜像已经验证的结果**。原始镜像约 3,990,454,272 字节，使用 MBR、两个 ext3 分区和 32 位 Wind River Linux 6.0.0.18；原启动方式按 Legacy BIOS 设计。DCU 与 GLU 原始镜像分别存放在 `GLU_DCU_OS/DCU/` 和 `GLU_DCU_OS/GLU/`，镜像均由 `.gitignore` 排除，不提交 Git。后续构建、备份和隔离测试文件集中在 `GLU_DCU_OS/EFI/.build/`。
 
 1. **分析与保护原盘**：只读检查分区表、文件系统、内核和原启动参数；备份 MBR 与分区表。在副本上实验，保留原分区布局，不直接转换为 GPT。原根分区 UUID 为 `4d4420dc-f869-4887-ae61-6dff5a776806`，`/usr/g` UUID 为 `23ddf0a2-f48f-42b5-83ee-d044b7d065eb`。
 2. **建立 UEFI 启动链**：构建独立的 x86-64 GRUB 2.12 `BOOTX64.EFI`，在 MBR 空闲空间追加 FAT32 EFI 分区，将 GRUB 菜单与启动文件写入 ESP。GRUB 通过根分区 UUID 找到原内核；原两个 ext3 分区和 BIOS 引导代码在分区改造时保留。未对原 BIOS 启动做最终实机回归测试。
@@ -16,19 +16,29 @@
 
 QEMU 测试验证的是虚拟硬件环境，不等同于实体机的显示、触摸、网络或应用功能验证。实体机实验使用独立测试电脑；不同硬件和应用必须分别验证。
 
+## 2026-12-28：启动配置记录与网卡驱动 POC
+
+- 两版 OS 镜像、BIOS 中 USB/CPU/显示/网卡设置、启动录像摘要、已观察结果及后续测试计划，见[两版 OS 启动对比与后续测试计划](./两版OS启动对比与后续测试计划_2026-12-28.html)。录像只记录启动过程，不等于应用功能或硬件测试通过。
+- 2026-12-28 新提供的现场 `uname -a` 照片确认：DCU 与 GLU 均运行 `3.10.62-ltsi-WR6.0.0.18_standard`、`i686`；DCU 内核构建时间为 2016-03-01 10:24:21 JST，GLU 为 2015-11-02 02:12:03 JST。两版 release 字符串相同，但内核二进制不同；测试盘与对应原始镜像的逐盘校验仍需确认。
+- 板载网卡 PCI ID 为 `8086:0d9f`（Intel I225-IT）；目标内核为 32 位 x86 `3.10.62-ltsi-WR6.0.0.18_standard`。已有诊断显示没有可用的 `igc` 模块，不能把 BIOS/UEFI 网络驱动当作 Linux 驱动。
+- 候选 IGC 源码保存在 `EFI/src/igc-i226-centos7-3.10/`，固定于 commit `62c309b4b841ecdb1dc23430706f3679f338fc30`。它面向 CentOS 7 的 3.10 内核分支，尚未验证适配 Wind River。
+- 尚未找到与目标 `.18` 完全匹配的 32 位 Wind River SDK/build output/toolchain。公开线索中的 `3.10.62-ltsi-WR6.0.0.27_standard` 是不同更新版本，没有提供可用的内核构建树。对签名验证过的上游 Linux 3.10.62 i386 源码做的编译探测失败，候选驱动依赖多项该上游基线没有的网络、PCI、DMA、IRQ 和时间戳 API；未生成 `.ko`、未加载模块、未修改镜像或测试板。该结果不能证明 Wind River `.27` 或目标 `.18` 是否含有相应回移补丁。
+- `codewarrior.zip` 是 CodeWarrior Development Studio for Microcontrollers V6.2，不是 Wind River Linux SDK。当前 Docker 构建环境也未成功构建；需先取得匹配的供应商/Wind River build output 和工具链，再做目标 ABI 的构建与隔离加载验证。
+- GRUB 原始源码包、签名和 GNU keyring 归档在 `EFI/src/grub-2.12/`；IGC 与构建环境说明见 [`EFI/src/README.md`](./EFI/src/README.md)。临时解压树、生成 initramfs 和测试产物放在被忽略的 `EFI/.build/`，不作为源码归档。
+
 ## 2026-12-25：ES63XXX2 损坏镜像的实验启动盘
 
-- `5332268-4_ES63XXX1.img` 和 `5332268-4_ES63XXX2.img` 的离线只读检查均发现根分区有待恢复的日志及空闲计数不一致，第二分区 `/usr/g` 有目录损坏；根分区检查返回 0 不代表健康。两份原始镜像均未修复或修改。
+- `GLU/5332268-4_ES63XXX1.img` 和 `GLU/5332268-4_ES63XXX2.img` 的离线只读检查均发现根分区有待恢复的日志及空闲计数不一致，第二分区 `/usr/g` 有目录损坏；根分区检查返回 0 不代表健康。两份原始镜像均未修复或修改。
 - 经用户确认，使用 XXX2 覆盖 ProductCode U 盘（当时为 `/dev/sdb`，序列号 `FC210FD207FFB`），完整镜像写入后回读 SHA-256 与原镜像一致；追加 128 MiB ESP，FAT UUID 为 `6395-456D`。EFI 程序、GLU 专用菜单和 initramfs 已卸载后回读比对，`fsck.vfat -n` 通过。
 - XXX2 的内核、initramfs 依赖程序与库和此前 GLU 测试版本一致，复用了其 initramfs。**没有修改 Linux 分区的 Xorg 配置**；此前写在这只 U 盘上的配置和备份已被整盘覆盖。
-- GLU 菜单保存在 `grub-glu-5332268.cfg`，部署时须作为 ESP 上的 `EFI/BOOT/grub.cfg` 使用；`EFI/BOOT/grub.cfg` 仍是原 DCU 镜像的菜单，不可混用。initramfs 含目标系统库，不提交 Git；应使用 `build-initramfs.sh` 和匹配的 Wind River 根文件系统重新生成。
+- GLU 菜单保存在 `EFI/grub-glu-5332268.cfg`，部署时须作为 ESP 上的 `EFI/BOOT/grub.cfg` 使用；`EFI/BOOT/grub.cfg` 仍是原 DCU 镜像的菜单，不可混用。initramfs 含目标系统库，不提交 Git；应使用 `EFI/build-initramfs.sh` 和匹配的 Wind River 根文件系统重新生成。
 - 从该启动盘构造的隔离 QEMU 副本使用串口调试菜单、独立 OVMF 变量和 `snapshot=on`，禁用网络；虚拟机到达 `glc login:`，但启动脚本报告 `./start_glc.sh: No such file or directory`，应用未验证。日志位于 `.build/es63xxx2-qemu.log`。QEMU 的根分区日志恢复只发生在快照中；实机启动时即使初始按只读挂载，ext3 日志恢复仍可能向 U 盘写入。
 - 此盘仅用于实验，实机启动、显示、触摸和应用均未验证。EFI 程序未签名，需关闭 Secure Boot；若显示异常，注意镜像保留了原始多屏 Xorg 配置。
 
 ## 2026-12-25：GLU R6 CF 镜像的 UEFI 测试盘
 
-- 源文件为 `GLU5332266-5-CF5332268-5R6 .img`，SHA-256 为 `b80a887a5097bd011ce3333790ee3a1ba0f6fa3a6b3095f10b624443634630f8`。原镜像两个 ext3 分区均有待恢复的日志，离线 `e2fsck -fn` 未报告其他错误，但未执行日志恢复，不能据此认定完全健康；原镜像未修改。
-- 新菜单 `grub-glu-5332268-5r6.cfg` 使用根 UUID `9ec1782f-d233-4156-8bd0-28ccbfdbdbda`，保留原 BIOS 菜单的 `intel_idle.max_cstate=1 intel_pstate=disable`。其内核、initramfs 所用程序和库与此前 GLU initramfs 的构建输入一致，故复用该 initramfs。
+- 源文件为 `GLU/GLU5332266-5-CF5332268-5R6 .img`，SHA-256 为 `b80a887a5097bd011ce3333790ee3a1ba0f6fa3a6b3095f10b624443634630f8`。原镜像两个 ext3 分区均有待恢复的日志，离线 `e2fsck -fn` 未报告其他错误，但未执行日志恢复，不能据此认定完全健康；原镜像未修改。
+- 新菜单 `EFI/grub-glu-5332268-5r6.cfg` 使用根 UUID `9ec1782f-d233-4156-8bd0-28ccbfdbdbda`，保留原 BIOS 菜单的 `intel_idle.max_cstate=1 intel_pstate=disable`。其内核、initramfs 所用程序和库与此前 GLU initramfs 的构建输入一致，故复用该 initramfs。
 - 隔离 QEMU 使用虚拟 USB、独立 OVMF 变量文件、串口菜单、`snapshot=on` 和断网模式，可进入 `glc login:`；应用启动脚本出现 NFS 路径缺失，桌面加载也有超时，不能据此认定应用或图形功能正常。日志分别为 `.build/glu-r6-qemu.log` 和 `.build/glu-r6-fbdev-qemu.log`。
 - 经用户确认，使用该镜像覆盖 ProductCode U 盘（当时 `/dev/sdb`，序列号 `FC210FD207FFB`）；整镜像写入后回读 SHA-256 一致。ESP 从扇区 `7835648` 开始，位于完整 CF 镜像末尾之后，大小 `262144` 扇区，FAT UUID `A566-5272`。EFI 文件卸载后回读一致，FAT 检查通过。
 - 按用户选择，将 U 盘根分区的 Xorg 改为已在独立副本中测试的单屏 fbdev 配置；原文件备份为 `/etc/X11/xorg.conf.pre-glu-r6-fbdev`。更改时 U 盘根分区的日志被恢复，卸载后的只读 `e2fsck` 未报告错误；`/usr/g` 仍有待恢复日志。实机启动、显示分辨率、触摸和应用均未验证。
@@ -66,64 +76,64 @@ x86-64 UEFI
 首分区从扇区 1 开始，不能直接转换成 GPT；转换会涉及移动或重建现有分区。追加 EFI 分区时没有格式化或改写两个 ext3 文件系统；后续为显示试验修改了根分区的 Xorg 配置。没有实机复测 BIOS 启动。
 本次使用 GRUB 2.12，是因为系统自带 GRUB 2.06 在本案例的 x64 OVMF 与 32 位内核组合中未能加载内核。
 
-- `build-efi.sh`：从已构建的 GRUB 2.12 build tree 生成独立 EFI 程序，输出到 `GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI`。
-- `embedded-grub.cfg`：EFI 程序内嵌的 stub，搜索并载入 EFI 分区上的外部菜单。
+- `EFI/build-efi.sh`：从已构建的 GRUB 2.12 build tree 生成独立 EFI 程序，输出到 `GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI`。
+- `EFI/embedded-grub.cfg`：EFI 程序内嵌的 stub，搜索并载入 EFI 分区上的外部菜单。
 - `EFI/BOOT/grub.cfg`：实际启动菜单；同目录的 `BOOTX64.EFI` 和该菜单就是写入 ESP 的文件。
+- `EFI/src/grub-2.12/grub-2.12.tar.xz`、`.sig`、`gnu-keyring.gpg`：可随项目归档的上游 GRUB 源码包及其签名材料。源码包 SHA-256 为 `f3c97391f7c4eaa677a78e090c7e97e6dc47b16f655f04683ebd37bef7fe0faa`。`EFI/.build/grub-2.12/` 是从该归档解出的临时源码/构建工作区，不是唯一源码副本。
+- `EFI/build-efi.sh` 只构建 `BOOTX64.EFI`；`EFI/build-initramfs.sh` 需要匹配的 Wind River 根文件系统。实体 USB 的分区、格式化和文件复制步骤目前是本 README 中逐项核验的手工流程，没有自动化整盘写入脚本。
 
 GRUB 菜单提供正常启动、vendor mode 和串口调试三个入口。EFI loader 内置 `efi_gop`、`efi_uga`、`video`、`video_fb`、`all_video` 与 `videoinfo`，并在启动菜单前加载视频驱动，以便查询 UEFI GOP 提供的模式。原系统的 ext3 根分区与 `/usr/g` 不包含在 EFI 目录中，也不会被构建脚本复制或格式化。
 
 ## 准备 GRUB 构建环境
 
-准备 C 编译器、`make`、`bison`、`flex` 等 GRUB 构建依赖，以及分区/文件系统工具 `util-linux`、`parted`、`dosfstools`。Debian/Ubuntu 可先安装：
+准备 C 编译器、`make`、`bison`、`flex`、`gnupg` 等 GRUB 构建依赖，以及分区/文件系统工具 `util-linux`、`parted`、`dosfstools`。Debian/Ubuntu 可先安装：
 
 ```sh
-sudo apt-get install build-essential bison flex util-linux parted dosfstools
+sudo apt-get install build-essential bison flex gnupg util-linux parted dosfstools
 ```
 
-源码包、签名、GNU keyring、源码树和构建目录均放在 `GLU_DCU_OS/.build/`，该目录已由 `.gitignore` 排除。从 GNU 发布站点下载并使用隔离 keyring 验证：
+上游源码包、签名和 GNU keyring 已归档在 `GLU_DCU_OS/EFI/src/grub-2.12/`；不要把唯一源码副本放在被忽略的 `EFI/.build/`。从仓库根目录执行以下步骤，先核对归档哈希并用随包 keyring 验证签名，然后在 `EFI/.build/` 下创建全新的临时源码树和 build tree，避免覆盖已有工作树：
 
 ```sh
+set -eu
 REPO_ROOT=$(git rev-parse --show-toplevel)
-WORK="$REPO_ROOT/GLU_DCU_OS/.build"
+mkdir -p "$REPO_ROOT/GLU_DCU_OS/EFI/.build"
+WORK=$(mktemp -d "$REPO_ROOT/GLU_DCU_OS/EFI/.build/grub-2.12.XXXXXX")
+GRUB_ARCHIVE="$REPO_ROOT/GLU_DCU_OS/EFI/src/grub-2.12/grub-2.12.tar.xz"
+GRUB_SIGNATURE="$REPO_ROOT/GLU_DCU_OS/EFI/src/grub-2.12/grub-2.12.tar.xz.sig"
+GNU_KEYRING="$REPO_ROOT/GLU_DCU_OS/EFI/src/grub-2.12/gnu-keyring.gpg"
+
+printf '%s  %s\n' \
+  'f3c97391f7c4eaa677a78e090c7e97e6dc47b16f655f04683ebd37bef7fe0faa' \
+  "$GRUB_ARCHIVE" | sha256sum --check -
+
 mkdir -p -m 700 "$WORK/gnupg"
-curl --fail --location --output "$WORK/grub-2.12.tar.xz" \
-  https://ftp.gnu.org/gnu/grub/grub-2.12.tar.xz
-curl --fail --location --output "$WORK/grub-2.12.tar.xz.sig" \
-  https://ftp.gnu.org/gnu/grub/grub-2.12.tar.xz.sig
-curl --fail --location --output "$WORK/gnu-keyring.gpg" \
-  https://ftp.gnu.org/gnu/gnu-keyring.gpg
-gpg --batch --homedir "$WORK/gnupg" --import "$WORK/gnu-keyring.gpg"
+gpg --batch --homedir "$WORK/gnupg" --import "$GNU_KEYRING"
 gpg --batch --homedir "$WORK/gnupg" \
-  --verify "$WORK/grub-2.12.tar.xz.sig" "$WORK/grub-2.12.tar.xz"
-```
+  --verify "$GRUB_SIGNATURE" "$GRUB_ARCHIVE"
 
-注意：本次签名检查显示签名匹配，但签名密钥已过期；“Good signature”本身不足以证明密钥当前可信，应独立核验密钥指纹、有效期和来源。若无法建立对签名密钥的信任，应停止并先验证发布来源。
-
-GRUB 2.12 发布包缺少 `grub-core/extra_deps.lst`。本次按对应上游 `grub-2.12` 源码补入一行 `depends bli part_gpt`。下面的路径示例从仓库根目录执行；`GRUB_ARCHIVE` 必须指向已验证的源码包：
-
-```sh
-REPO_ROOT=$(git rev-parse --show-toplevel)
-WORK="$REPO_ROOT/GLU_DCU_OS/.build"
-GRUB_ARCHIVE='/实际路径/grub-2.12.tar.xz'
-
-mkdir -p "$WORK"
 tar -xf "$GRUB_ARCHIVE" -C "$WORK"
-printf 'depends bli part_gpt\n' > "$WORK/grub-2.12/grub-core/extra_deps.lst"
-mkdir -p "$WORK/grub-2.12/build"
-cd "$WORK/grub-2.12/build"
+SOURCE="$WORK/grub-2.12"
+printf 'depends bli part_gpt\n' > "$SOURCE/grub-core/extra_deps.lst"
+mkdir -p "$SOURCE/build"
+BUILD="$SOURCE/build"
+cd "$BUILD"
 ../configure --with-platform=efi --target=x86_64 --disable-werror
 make -j2
 
 cd "$REPO_ROOT"
-GRUB_BUILD_DIR="$WORK/grub-2.12/build" ./GLU_DCU_OS/build-efi.sh
+export GRUB_BUILD_DIR="$BUILD"
+./GLU_DCU_OS/EFI/build-efi.sh
 ```
 
-脚本会检查 `grub-mkstandalone` 确为 GRUB 2.12，并将输出写到 `GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI`。验证脚本和产物：
+注意：此次签名检查显示签名匹配，但签名密钥已过期；“Good signature”本身不足以证明密钥当前可信，应独立核验密钥指纹、有效期和来源。若无法建立对签名密钥的信任，应停止并先验证发布来源。GRUB 2.12 发布包缺少 `grub-core/extra_deps.lst`，构建前需在临时 `.build/` 解压副本中补入 `depends bli part_gpt`；不要改写归档的上游 tarball。
+
+脚本会检查 `grub-mkstandalone` 确为 GRUB 2.12，并将输出写到 `GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI`。在同一 shell 中验证刚构建的脚本和产物；若新开 shell，先将 `BUILD` 设为该次临时构建目录：
 
 ```sh
 REPO_ROOT=$(git rev-parse --show-toplevel)
-BUILD="$REPO_ROOT/GLU_DCU_OS/.build/grub-2.12/build"
-"$BUILD/grub-script-check" "$REPO_ROOT/GLU_DCU_OS/embedded-grub.cfg"
+BUILD=${GRUB_BUILD_DIR:-"$REPO_ROOT/GLU_DCU_OS/EFI/.build/grub-2.12/build"}
+"$BUILD/grub-script-check" "$REPO_ROOT/GLU_DCU_OS/EFI/embedded-grub.cfg"
 "$BUILD/grub-script-check" "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/grub.cfg"
 "$BUILD/grub-file" --is-x86_64-efi "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI"
 file "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI"
@@ -151,12 +161,12 @@ ROOT_PART='/dev/已核验的根分区'
 ROOTFS_MNT=$(mktemp -d)
 sudo mount -o ro,noload "$ROOT_PART" "$ROOTFS_MNT"
 SOURCE_ROOT="$ROOTFS_MNT"
-sudo -A env SOURCE_ROOT="$SOURCE_ROOT" ./GLU_DCU_OS/build-initramfs.sh
+sudo -A env SOURCE_ROOT="$SOURCE_ROOT" ./GLU_DCU_OS/EFI/build-initramfs.sh
 sudo umount "$ROOTFS_MNT"
 rmdir "$ROOTFS_MNT"
 ```
 
-`build-initramfs.sh` 使用目标系统的 32 位 BusyBox、`findfs`、`mount` 和运行库，生成 cpio.gz 到 `GLU_DCU_OS/.build/wrl-initramfs-3.10.62.cpio.gz`；该目录被忽略，不把从 Wind River 系统复制出的用户空间二进制提交到仓库。`initramfs/init` 接受 `root=UUID=` / `root=PARTUUID=`，等待最多约 30 秒，找到后只读挂载 ext3 根分区并切换到真实 init；目前仅验证了 UUID 路径。当前菜单从启动 ESP 加载 initramfs，不依赖固定的 ESP UUID。
+`EFI/build-initramfs.sh` 使用目标系统的 32 位 BusyBox、`findfs`、`mount` 和运行库，生成 cpio.gz 到 `GLU_DCU_OS/EFI/.build/wrl-initramfs-3.10.62.cpio.gz`；该目录被忽略，不把从 Wind River 系统复制出的用户空间二进制提交到仓库。`initramfs/init` 接受 `root=UUID=` / `root=PARTUUID=`，等待最多约 30 秒，找到后只读挂载 ext3 根分区并切换到真实 init；目前仅验证了 UUID 路径。当前菜单从启动 ESP 加载 initramfs，不依赖固定的 ESP UUID。
 
 这次新测试盘制作时枚举为 `/dev/sdc`，第 3 分区几何为 `start=7792640,size=262144,type=ef`，ESP UUID 为 `C056-C95F`。菜单 SHA-256 为 `84efbc50e62e979cd16a1ea94bb4fdbdc77179aacb6cd4dd9a771c89ca1424ab`；旧 initramfs SHA-256 为 `85827b5a9679b9d5ab37344acec4bd496a254cc29cf4603fccb57db881eaf4ef`，该版本存在上述 BusyBox 问题。修正后的 QEMU 测试归档 SHA-256 为 `a903f2d4c4d01d8f858b5c69f1a4c761f47c3e09d76d989e12c8fa6a73b64a4d`；2026-12-25 两只实体测试盘均已更新或确认该版本，重建归档不保证哈希相同。设备名会变化，操作前必须重新核验型号、序列号、容量和分区表。曾观测到 USB reset/device offline 及块设备读写 I/O 错误；initramfs 可处理设备枚举延迟、按 UUID 找根并减少早期根分区写入，但不能修复文件系统损坏，也不能防止 USB 断连或硬件 I/O 故障。若日志再次出现 `device offline`、`I/O error` 或文件系统 remount-ro，应先排查端口、连接和介质，停止启动盘写入；不要在仍挂载时拔盘。
 
@@ -235,7 +245,7 @@ test "$(sudo blockdev --getsz "$PART3")" = '262144'
 
 ```sh
 ESP_SOURCE="$PWD/GLU_DCU_OS/EFI"
-INITRAMFS_SOURCE="$PWD/GLU_DCU_OS/.build/wrl-initramfs-3.10.62.cpio.gz"
+INITRAMFS_SOURCE="$PWD/GLU_DCU_OS/EFI/.build/wrl-initramfs-3.10.62.cpio.gz"
 ESP_MNT=$(mktemp -d)
 
 sudo mkfs.vfat -F 32 -n EFI "$PART3"
