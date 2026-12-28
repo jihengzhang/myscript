@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>DCU 与 GLU 系统镜像对比</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #17243a; background: #f3f6fa; line-height: 1.65; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1180px; margin: auto; padding: 2rem 1rem 4rem; }
+    h1, h2, h3 { color: #10233d; line-height: 1.3; }
+    h1 { margin: 0 0 .4rem; font-size: clamp(1.7rem, 4vw, 2.5rem); }
+    h2 { margin-top: 2.2rem; }
+    a { color: #0756a3; }
+    code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+    .lead { max-width: 75ch; font-size: 1.08rem; }
+    .meta { color: #40556f; font-size: .94rem; }
+    .notice, .card { padding: 1rem 1.2rem; border: 1px solid #c9d5e4; border-radius: .6rem; background: white; }
+    .notice { border-left: .35rem solid #a35400; background: #fff7e8; }
+    .success { border-left-color: #26714a; background: #f0faf4; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1rem; }
+    .card h3 { margin-top: 0; }
+    .table-wrap { overflow-x: auto; border: 1px solid #c9d5e4; border-radius: .6rem; }
+    table { width: 100%; min-width: 850px; border-collapse: collapse; background: white; }
+    th, td { padding: .7rem .8rem; border-bottom: 1px solid #dce4ee; text-align: left; vertical-align: top; }
+    th { background: #e6edf7; color: #10233d; }
+    th[scope="row"] { min-width: 9rem; }
+    tr:last-child td { border-bottom: 0; }
+    .hash { word-break: break-all; font-size: .88rem; }
+    .same { color: #155e36; font-weight: 700; }
+    .different { color: #8a3800; font-weight: 700; }
+    .warning { color: #8b1720; font-weight: 700; }
+    ul { padding-left: 1.4rem; }
+    footer { margin-top: 2.5rem; border-top: 1px solid #c9d5e4; padding-top: 1rem; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="meta">只读检查记录 · 2026-12-25 · 适用于本地所检查的文件</p>
+    <h1>DCU 与 GLU 系统镜像对比</h1>
+    <p class="lead">比较 <code>DCU5437777-02Rev2.img</code>、<code>5332268-4_ES63XXX2.img</code> 与 <code>GLU 5332266-5 CF5332268-5 R6 .img</code>，并以 GLU 根文件系统压缩包作为补充参考。</p>
+    <div class="notice">
+      <strong>结论：</strong>三份镜像属于同一系列的 Wind River Linux 6.0.0.18，但<strong>不是同一份镜像</strong>。<code>GLU 5332266-5 CF5332268-5 R6 .img</code> 与 <code>5332268-4_ES63XXX2.img</code> 的内核及部分系统程序一致，但应用和文件系统状态不同；不能仅凭版本号相同就互换。
+    </div>
+  </header>
+
+  <section>
+    <h2>一、快速对比</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">项目</th><th scope="col"><code>DCU5437777-02Rev2.img</code></th><th scope="col"><code>5332268-4_ES63XXX2.img</code></th><th scope="col"><code>GLU 5332266-5 CF5332268-5 R6 .img</code></th></tr></thead>
+        <tbody>
+          <tr><th scope="row">文件大小</th><td>3,990,454,272 字节</td><td>3,990,454,272 字节</td><td>4,011,614,208 字节</td></tr>
+          <tr><th scope="row">系统版本</th><td colspan="3"><span class="same">相同：</span>32 位 x86，Wind River Linux 6.0.0.18</td></tr>
+          <tr><th scope="row">系统构建标识<br><code>/etc/version</code></th><td><code>201603011245</code></td><td><code>201511020429</code></td><td><code>201511020429</code></td></tr>
+          <tr><th scope="row">内核版本名称</th><td colspan="3"><code>3.10.62-ltsi-WR6.0.0.18_standard</code>；两份 GLU 镜像内核文件相同，DCU 内核文件不同。</td></tr>
+          <tr><th scope="row">原始 Xorg 配置</th><td colspan="3"><span class="same">文件内容相同：</span>原始配置均使用三个屏幕，包含 VESA、Intel 和 fbdev。</td></tr>
+          <tr><th scope="row">根分区默认挂载</th><td><code>fstab</code>：<code>ro,noatime</code></td><td><code>fstab</code>：<code>rw,noatime</code></td><td><code>fstab</code>：<code>ro,noatime</code></td></tr>
+          <tr><th scope="row">离线文件系统检查</th><td>根分区和 <code>/usr/g</code> 均通过只读检查。</td><td><span class="warning">根分区待恢复日志且计数不一致；<code>/usr/g</code> 目录损坏。</span></td><td>两个分区均待恢复日志；只读检查未报告其他错误，<strong>不能据此认定完全健康</strong>。</td></tr>
+          <tr><th scope="row">应用内容</th><td><code>/usr/g/device/appl/</code> 含 <code>start_glc.sh</code> 和应用文件。</td><td>隔离启动报 <code>./start_glc.sh: No such file or directory</code>；损坏分区的完整内容未确认。</td><td><code>/usr/g/device/appl/</code> 含 <code>start_glc.sh</code> 和应用文件；完整性及功能未验证。</td></tr>
+          <tr><th scope="row">启动状态</th><td>此前制作 UEFI 测试盘，配置 fbdev 后目标机曾显示应用界面；应用功能未完整验证。</td><td>隔离 QEMU 可到登录提示；实体机曾启动至 Xorg 报错，修改 Xorg 后再次启动黑屏，原因尚未确定。</td><td>尚未进行 QEMU 或实体机启动测试。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="meta">上述 Xorg 和 fstab 指原始镜像内的文件，不代表后来制作的测试 U 盘仍保持原样。</p>
+  </section>
+
+  <section>
+    <h2>二、分区与标识</h2>
+    <p>三份原始镜像都是 MBR（DOS）分区表、512 字节逻辑扇区；以下两个 Linux 分区的几何布局相同。原始镜像均没有 EFI 分区，UEFI 测试盘是另行追加 ESP 制作的。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">项目</th><th scope="col"><code>DCU5437777-02Rev2.img</code></th><th scope="col"><code>5332268-4_ES63XXX2.img</code></th><th scope="col"><code>GLU 5332266-5 CF5332268-5 R6 .img</code></th></tr></thead>
+        <tbody>
+          <tr><th scope="row">MBR 磁盘标识</th><td><code>0x54292f90</code></td><td><code>0x001c2022</code></td><td><code>0x001c2022</code></td></tr>
+          <tr><th scope="row">分区 1：根 ext3</th><td colspan="3">起始扇区 1，扇区数 6,265,349</td></tr>
+          <tr><th scope="row">根分区 UUID</th><td><code>4d4420dc-f869-4887-ae61-6dff5a776806</code></td><td><code>8812a24e-8c24-42c6-9d15-2e92103fe63a</code></td><td><code>9ec1782f-d233-4156-8bd0-28ccbfdbdbda</code></td></tr>
+          <tr><th scope="row">分区 2：<code>/usr/g</code> ext3</th><td colspan="3">起始扇区 6,265,350，扇区数 1,526,175</td></tr>
+          <tr><th scope="row"><code>/usr/g</code> UUID</th><td><code>23ddf0a2-f48f-42b5-83ee-d044b7d065eb</code></td><td><code>27d4a325-87e4-4585-bdbf-be1c02146e3b</code></td><td><code>2786d62a-5ad2-4004-87df-be4cd8957463</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="notice">三份系统都使用 <code>LABEL=/usr/g</code> 挂载应用分区。不要同时连接具有相同标签或克隆 UUID 的多个启动盘，以免挂载到错误的分区。菜单中的根分区 UUID 也必须与实际镜像匹配。</p>
+  </section>
+
+  <section>
+    <h2>三、实际文件内容</h2>
+    <p>以下 SHA-256 用于区分本次读取的文件内容；相同的系统版本字符串不表示二进制完全相同。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">文件 / SHA-256</th><th scope="col"><code>DCU5437777-02Rev2.img</code></th><th scope="col"><code>5332268-4_ES63XXX2.img</code></th><th scope="col"><code>GLU 5332266-5 CF5332268-5 R6 .img</code></th></tr></thead>
+        <tbody>
+          <tr><th scope="row">整个镜像</th><td class="hash">9d75a3f6050b6b40c28ff9bc13d32e70e3238b8eae67f44f7c22196369ca98fe</td><td class="hash">a74d5221173a3a20526904e32d300981f395d7346acc38ce4f64f9914f3a1eb0</td><td class="hash">b80a887a5097bd011ce3333790ee3a1ba0f6fa3a6b3095f10b624443634630f8</td></tr>
+          <tr><th scope="row"><code>/boot/bzImage</code></th><td class="hash">a0a9ecb009d16130347e400713035a83a68ddb9362f540b1b8b6315786acb7e5</td><td class="hash">9db8ededb94f6bf92bc55f60ffeb38920d5f0438bc9bd505bdc902e00e5df261</td><td class="hash">9db8ededb94f6bf92bc55f60ffeb38920d5f0438bc9bd505bdc902e00e5df261</td></tr>
+          <tr><th scope="row"><code>busybox.nosuid</code></th><td class="hash">9087977d471b4313e15e15d1456f3169402e4e24a1a5c5c740e8cae2ee4d8b31</td><td class="hash">60e45b24f60f55b2c9b03ad38cd4a857f4fd2be3c6847a28dc8e1cb41d6d2397</td><td class="hash">60e45b24f60f55b2c9b03ad38cd4a857f4fd2be3c6847a28dc8e1cb41d6d2397</td></tr>
+          <tr><th scope="row"><code>findfs</code></th><td class="hash">f5ad7503c9e1d2903cab57fbf77abbf0ab5e7c6434004b4a0510e006ef797a9c</td><td class="hash">e33208e933cc69274efa460dcfe44331e9f5221b4517c6e7559c7d8480c2b152</td><td class="hash">e33208e933cc69274efa460dcfe44331e9f5221b4517c6e7559c7d8480c2b152</td></tr>
+          <tr><th scope="row"><code>xorg.conf</code></th><td colspan="3" class="hash">c5da8211a8ea28f41e1fd08bbd4a2b74077f7b59876811e6bd693344e6ef56ce</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><code>DCU5437777-02Rev2.img</code> 的内核构建日期为 2016-03-01；两份 GLU 镜像的内核相同，构建日期为 2015-11-02。initramfs 应使用目标系统匹配的程序和库构建，并重新验证，不能仅凭所列文件一致就假设可以互换。</p>
+  </section>
+
+  <section>
+    <h2>四、文件系统检查与启动限制</h2>
+    <div class="grid">
+      <article class="card">
+        <h3><code>DCU5437777-02Rev2.img</code></h3>
+        <p>对两个未挂载分区执行 <code>e2fsck -fn</code>，检查均返回 0，输出未报告需要修复的错误。<code>/usr/g</code> 分区的文件占用约 190 MiB。</p>
+        <p>这只说明本次离线检查未发现错误，并不能保证应用或目标硬件完全正常。</p>
+      </article>
+      <article class="card">
+        <h3><code>5332268-4_ES63XXX2.img</code></h3>
+        <p>根分区只读检查跳过日志恢复，报告空闲块与 inode 计数不一致；即使退出码为 0，也不能视为干净。<code>/usr/g</code> 检查在目录损坏处中止，退出码 12。</p>
+        <p>实体机首次启动时，根分区日志恢复约耗时 152 秒。原因不能仅凭该现象确定；重启黑屏也不能单独归因于文件系统损坏。</p>
+      </article>
+      <article class="card">
+        <h3><code>GLU 5332266-5 CF5332268-5 R6 .img</code></h3>
+        <p>两个分区的 <code>e2fsck -fn</code> 均返回 0，未报告其他错误，但都提示跳过日志恢复；因此检查不等同于日志恢复后的完整性验证。<code>/usr/g</code> 文件占用约 115 MiB。</p>
+        <p>两个分区的原始字节均与 <code>5332268-4_ES63XXX2.img</code> 不同。新镜像未启动测试，也未修复或修改。</p>
+      </article>
+    </div>
+    <p>三个镜像的原始 BIOS 菜单都使用 <code>root=/dev/sda1</code>；<code>GLU 5332266-5 CF5332268-5 R6 .img</code> 还包含 <code>intel_idle.max_cstate=1 intel_pstate=disable</code>。UEFI 测试方案另加 GRUB 与 initramfs，以 UUID 定位根分区。ext3 即使请求只读挂载，也可能为日志恢复临时启用写入；隔离 QEMU 测试使用快照，实机启动则可能修改 U 盘。</p>
+  </section>
+
+  <section>
+    <h2>五、GLU 根文件系统压缩包</h2>
+    <p><code>GLU_5332268-4ADF_5/intel-x86-32-glibc-std-sato-standard-dist.tar.bz2</code> 是预构建的根文件系统归档，<strong>不是完整磁盘镜像或已确认完整的 OS 源码</strong>。</p>
+    <ul>
+      <li>压缩包中的内核、<code>busybox.nosuid</code> 和 <code>findfs</code> 与两份 GLU 镜像中对应文件的 SHA-256 一致；压缩包的 <code>fstab</code> 与 <code>5332268-4_ES63XXX2.img</code> 一致，但与 <code>GLU 5332266-5 CF5332268-5 R6 .img</code> 不同。这不代表整个文件系统逐文件一致。</li>
+      <li>归档包含 <code>/usr/g</code> 的脚本和配置，但 <code>/usr/g/device/appl/</code> 为空；不能仅靠该包恢复完整应用，也不应假设 DCU 应用可用于 GLU。</li>
+      <li>归档的 BIOS 菜单与 <code>GLU 5332266-5 CF5332268-5 R6 .img</code> 同样包含 <code>intel_idle.max_cstate=1 intel_pstate=disable</code>；其他两份镜像的原始菜单未包含这两个参数。随包说明只明确记录前者，构建新启动菜单时应分别核实并记录。</li>
+      <li>压缩包通过 bzip2 完整性检查，但实际大小和 MD5 与说明中的历史记录不同，可能是不同版本，不能据此认定来源或内容完全一致。</li>
+    </ul>
+    <p class="meta">归档 SHA-256：<code>d0510a383d13d46e14c4d0b3b8d19a10ebbb84eee3250cd8b951b83c59cde38b</code></p>
+  </section>
+
+  <section>
+    <h2>六、后续制作新镜像</h2>
+    <ol>
+      <li>确定以哪一份系统为基础，以及是否能提供对应版本的 GLU 应用。先保留原始文件，不混用未知兼容性的内核、模块或应用。</li>
+      <li>在新镜像中建立根分区、<code>/usr/g</code> 分区与 ESP；根据实际新 UUID 生成启动菜单，避免影响现有 U 盘。</li>
+      <li>从目标系统用户空间重新构建并验证 initramfs，在隔离 QEMU 中先检查文件系统和启动，再视结果进行实体机测试。</li>
+    </ol>
+    <div class="notice success">initramfs 启动脚本和构建脚本已经纳入 Git；生成的 initramfs 包含目标系统库，保留在本地，不作为源码提交。</div>
+  </section>
+
+  <footer class="meta">
+    相关记录：<a href="README.md">UEFI 启动实验 README</a> ·
+    <a href="GLU_5332268-4ADF_5/how_to_create_glu.txt">GLU 压缩包制作说明</a>
+  </footer>
+</main>
+</body>
+</html>

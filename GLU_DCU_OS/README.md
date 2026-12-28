@@ -25,6 +25,14 @@ QEMU 测试验证的是虚拟硬件环境，不等同于实体机的显示、触
 - 从该启动盘构造的隔离 QEMU 副本使用串口调试菜单、独立 OVMF 变量和 `snapshot=on`，禁用网络；虚拟机到达 `glc login:`，但启动脚本报告 `./start_glc.sh: No such file or directory`，应用未验证。日志位于 `.build/es63xxx2-qemu.log`。QEMU 的根分区日志恢复只发生在快照中；实机启动时即使初始按只读挂载，ext3 日志恢复仍可能向 U 盘写入。
 - 此盘仅用于实验，实机启动、显示、触摸和应用均未验证。EFI 程序未签名，需关闭 Secure Boot；若显示异常，注意镜像保留了原始多屏 Xorg 配置。
 
+## 2026-12-25：GLU R6 CF 镜像的 UEFI 测试盘
+
+- 源文件为 `GLU5332266-5-CF5332268-5R6 .img`，SHA-256 为 `b80a887a5097bd011ce3333790ee3a1ba0f6fa3a6b3095f10b624443634630f8`。原镜像两个 ext3 分区均有待恢复的日志，离线 `e2fsck -fn` 未报告其他错误，但未执行日志恢复，不能据此认定完全健康；原镜像未修改。
+- 新菜单 `grub-glu-5332268-5r6.cfg` 使用根 UUID `9ec1782f-d233-4156-8bd0-28ccbfdbdbda`，保留原 BIOS 菜单的 `intel_idle.max_cstate=1 intel_pstate=disable`。其内核、initramfs 所用程序和库与此前 GLU initramfs 的构建输入一致，故复用该 initramfs。
+- 隔离 QEMU 使用虚拟 USB、独立 OVMF 变量文件、串口菜单、`snapshot=on` 和断网模式，可进入 `glc login:`；应用启动脚本出现 NFS 路径缺失，桌面加载也有超时，不能据此认定应用或图形功能正常。日志分别为 `.build/glu-r6-qemu.log` 和 `.build/glu-r6-fbdev-qemu.log`。
+- 经用户确认，使用该镜像覆盖 ProductCode U 盘（当时 `/dev/sdb`，序列号 `FC210FD207FFB`）；整镜像写入后回读 SHA-256 一致。ESP 从扇区 `7835648` 开始，位于完整 CF 镜像末尾之后，大小 `262144` 扇区，FAT UUID `A566-5272`。EFI 文件卸载后回读一致，FAT 检查通过。
+- 按用户选择，将 U 盘根分区的 Xorg 改为已在独立副本中测试的单屏 fbdev 配置；原文件备份为 `/etc/X11/xorg.conf.pre-glu-r6-fbdev`。更改时 U 盘根分区的日志被恢复，卸载后的只读 `e2fsck` 未报告错误；`/usr/g` 仍有待恢复日志。实机启动、显示分辨率、触摸和应用均未验证。
+
 ## 更换 GLU 镜像时的检查顺序
 
 1. **保留原件和备份**：先确认新镜像来源、大小和校验值，保留只读原件；建立独立副本，在副本中进行改动。不要将大容量 `.img` 或 `.build/` 中间文件加入 Git。
