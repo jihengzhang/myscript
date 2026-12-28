@@ -73,12 +73,17 @@ def update_fat_free_count(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, required=True, help="R6 disk image (read only)")
+    kernel_source = parser.add_mutually_exclusive_group(required=True)
+    kernel_source.add_argument("--source", type=Path, help="R6 disk image (read only)")
+    kernel_source.add_argument(
+        "--diagnostic-image", type=Path,
+        help="uncompressed diagnostic disk image to reuse its kernel (read only)",
+    )
     parser.add_argument("--busybox", type=Path, required=True, help="static 32-bit BusyBox")
     parser.add_argument("--output", type=Path, required=True, help="new image file, never a device")
     parser.add_argument("--grub-build", type=Path, default=ROOT / ".build/grub-2.12/build")
     args = parser.parse_args()
-    source = args.source.resolve(strict=True)
+    source = (args.source or args.diagnostic_image).resolve(strict=True)
     busybox = args.busybox.resolve(strict=True)
     output = args.output.resolve()
     if not source.is_file() or not busybox.is_file():
@@ -93,16 +98,30 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="glu-diag-", dir=output.parent) as temp:
         work = Path(temp)
-        rootpart = work / "root.ext3"
-        run("dd", f"if={source}", f"of={rootpart}", "bs=4M",
-            "iflag=skip_bytes,count_bytes", "skip=512", f"count={6265349 * SECTOR}",
-            "status=none")
         kernel = work / "bzImage"
-        run("debugfs", "-R",
-            f"dump /boot/bzImage-3.10.62-ltsi-WR6.0.0.18_standard {kernel}", rootpart)
+        if args.source:
+            rootpart = work / "root.ext3"
+            run("dd", f"if={source}", f"of={rootpart}", "bs=4M",
+                "iflag=skip_bytes,count_bytes", "skip=512", f"count={6265349 * SECTOR}",
+                "status=none")
+            run("debugfs", "-R",
+                f"dump /boot/bzImage-3.10.62-ltsi-WR6.0.0.18_standard {kernel}", rootpart)
+            rootpart.unlink()
+        else:
+            with source.open("rb") as disk:
+                mbr = disk.read(SECTOR)
+            if (len(mbr) != SECTOR or mbr[510:512] != b"\x55\xaa"
+                    or mbr[450] != 0xEF
+                    or struct.unpack_from("<I", mbr, 454)[0] != BOOT_START):
+                raise RuntimeError("unexpected diagnostic image partition layout")
+            fs = PyFatFS(str(source), offset=BOOT_START * SECTOR, read_only=True)
+            try:
+                with fs.openbin("EFI/GLUDIAG/bzImage", "r") as src, kernel.open("wb") as dst:
+                    shutil.copyfileobj(src, dst)
+            finally:
+                fs.close()
         if kernel.stat().st_size != 6742256:
             raise RuntimeError("extracted kernel has unexpected size")
-        rootpart.unlink()
 
         stage = work / "root"
         for directory in ("bin", "dev", "etc", "proc", "sys", "tmp", "run", "mnt"):

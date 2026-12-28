@@ -33,7 +33,7 @@ QEMU 测试验证的是虚拟硬件环境，不等同于实体机的显示、触
 - 运行 `diag-net` 对唯一的物理网络接口请求 DHCP；多个接口时使用 `diag-net 接口名`。成功获取地址后可用 `ip route` 和 `ping -c 3 目标IP` 分别检查路由及指定主机连通性。DHCP 客户端仅执行一次，不续租。原内核是否支持目标机 Intel I225-IT 未验证；没有网络接口不代表网线一定有问题。
 - 通过 `poweroff -f` 关机；在 USB 通信不稳定时，等待实际关机后才拔盘。写入任何实体 U 盘前必须单独确认型号、序列号、容量、挂载状态和整盘覆盖。经用户确认，最终镜像已写入 SanDisk Ultra Flair（57.3 GiB，序列号开头 `050175b816894191`，结尾 `bd2cc705`，当时 `/dev/sdb`），写入后完整逐字节回读一致，两个 FAT 分区的 `fsck.vfat -n` 均通过。此盘此前一度报告 0 B，仍须实机验证其稳定性；实机测试尚未完成。
 - QEMU 使用 OVMF、四核 Denverton 近似 CPU、虚拟 xHCI 可移动 U 盘、虚拟 e1000e、独立固件变量和临时快照：屏幕启动项到达命令行，串口启动项的 1 MiB 回读比较通过；隔离用户网络 DHCP 和虚拟网关 ping 通过。连接两个带相同标记的虚拟诊断盘时，写入测试正确拒绝执行。QEMU 不模拟实机 N4200、I225-IT 或其 USB 控制器的实际故障。
-- [diagnostic/build.py](diagnostic/build.py) 从 R6 镜像中只读提取内核并创建新文件；所需工具为 GRUB 2.12 构建目录、`debugfs`、`dd`、`fakeroot`、`cpio`、`mkfs.vfat`、`fsck.vfat` 和 Python `pyfatfs`。生成时会更新 pyfatfs 未同步的 FAT32 空闲簇统计并只读检查两个分区。本次 BusyBox 来自 Ubuntu `busybox-static` i386 包 `1:1.30.1-7ubuntu3.1`，其许可证及源码获取方式参见对应发行版软件包；构建时通过 `--busybox` 指定，运行 `build.py --help` 查看参数。生成文件保存在 `.build/`，不提交镜像或二进制依赖。
+- [GLU_Diagnosis](GLU_Diagnosis/README.md) 归档诊断源码、GRUB 和 BusyBox 构建材料以及压缩后的完整诊断镜像。其 [build.py](GLU_Diagnosis/build.py) 可从原 R6 镜像或已归档诊断镜像只读提取内核并重建诊断盘。该盘使用的是 **GLU R6 内核，而非之前的 DCU 镜像**；它不是完整应用系统。Wind River 内核的使用和分发须先确认授权。
 
 ## 更换 GLU 镜像时的检查顺序
 
