@@ -1,0 +1,113 @@
+#!/bin/sh
+
+PATH=/bin:/sbin
+export PATH
+LC_ALL=C
+export LC_ALL
+
+panic()
+{
+  printf 'installer initramfs: %s\n' "$*" > /dev/console
+  exec /bin/sh
+}
+
+resolve_device()
+{
+  tag=$1
+  remaining=..............................
+  while :; do
+    device=$(/sbin/findfs "$tag" 2>/dev/null || :)
+    case "$device" in
+      /dev/*) printf '%s\n' "$device"; return 0 ;;
+    esac
+    case "$remaining" in
+      ?*)
+        /bin/sleep 1
+        remaining=${remaining#?}
+        ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
+mount -t proc proc /proc || panic "cannot mount proc"
+mount -t sysfs sysfs /sys || panic "cannot mount sysfs"
+
+devtmpfs_mounted=0
+if mount -t devtmpfs devtmpfs /dev 2>/dev/null; then
+  devtmpfs_mounted=1
+fi
+
+read -r cmdline < /proc/cmdline || panic "cannot read kernel command line"
+root_tag=
+source_g_tag=
+install_mode=
+for arg in $cmdline; do
+  case "$arg" in
+    root=UUID=*) root_tag=${arg#root=} ;;
+    source_g=UUID=*) source_g_tag=${arg#source_g=} ;;
+    install_mode=*) install_mode=${arg#install_mode=} ;;
+  esac
+done
+[ -n "$root_tag" ] || panic "root=UUID= is required"
+
+rootdev=$(resolve_device "$root_tag") || panic "source root device not found: $root_tag"
+/sbin/e2fsck -fn "$rootdev" || panic "source root filesystem is not clean; run offline repair/checks before installation"
+mount -t ext3 -o ro,noload "$rootdev" /newroot || panic "cannot mount $rootdev read-only"
+
+if [ "$install_mode" = 1 ]; then
+  [ -n "$source_g_tag" ] || panic "source_g=UUID= is required in install mode"
+  gdev=$(resolve_device "$source_g_tag") || panic "source /usr/g device not found: $source_g_tag"
+  [ "$rootdev" != "$gdev" ] || panic "source root and /usr/g resolve to the same device"
+  /sbin/e2fsck -fn "$gdev" || panic "source /usr/g filesystem is not clean; run offline repair/checks before installation"
+  [ -d /newroot/usr/g ] || panic "source root has no /usr/g mount point"
+  [ -f /install-to-local-disk.sh ] || panic "installer script is missing"
+  [ -f /installer-payload/BOOTX64.EFI ] || panic "EFI installer payload is missing"
+
+  mount -t ext3 -o ro,noload "$gdev" /newroot/usr/g || panic "cannot mount source /usr/g read-only"
+  mount --bind /proc /newroot/proc || panic "cannot bind proc into source root"
+  mount --bind /sys /newroot/sys || panic "cannot bind sysfs into source root"
+  if [ "$devtmpfs_mounted" = 1 ]; then
+    mount --bind /dev /newroot/dev || panic "cannot bind devtmpfs into source root"
+  fi
+  mount -t tmpfs -o mode=1777 tmpfs /newroot/tmp || panic "cannot provide writable installer temporary space"
+  mkdir /newroot/tmp/wrl-installer || panic "cannot create installer payload mount point"
+  mount --bind /installer-payload /newroot/tmp/wrl-installer \
+    || panic "cannot expose the installer payload to the source system"
+
+  WR6_SOURCE_ROOT_DEVICE=$rootdev
+  WR6_SOURCE_G_DEVICE=$gdev
+  WR6_SOURCE_ROOT_UUID=${root_tag#UUID=}
+  WR6_SOURCE_G_UUID=${source_g_tag#UUID=}
+  WR6_INSTALL_PAYLOAD=/tmp/wrl-installer
+  export WR6_SOURCE_ROOT_DEVICE WR6_SOURCE_G_DEVICE
+  export WR6_SOURCE_ROOT_UUID WR6_SOURCE_G_UUID WR6_INSTALL_PAYLOAD
+
+  if /sbin/chroot /newroot /bin/sh -s < /install-to-local-disk.sh; then
+    installer_status=0
+  else
+    installer_status=$?
+  fi
+
+  umount /newroot/tmp/wrl-installer || panic "cannot unmount installer payload"
+  umount /newroot/tmp || panic "cannot unmount installer temporary filesystem"
+  if [ "$devtmpfs_mounted" = 1 ]; then
+    umount /newroot/dev || panic "cannot unmount bound devtmpfs"
+  fi
+  umount /newroot/sys || panic "cannot unmount bound sysfs"
+  umount /newroot/proc || panic "cannot unmount bound proc"
+  umount /newroot/usr/g || panic "cannot unmount source /usr/g"
+
+  case "$installer_status" in
+    0|10) ;;
+    *) panic "installer exited with status $installer_status; disk may be partially installed" ;;
+  esac
+fi
+
+mount --move /proc /newroot/proc || panic "cannot move proc"
+mount --move /sys /newroot/sys || panic "cannot move sysfs"
+case "$devtmpfs_mounted" in
+  1) mount --move /dev /newroot/dev || panic "cannot move devtmpfs" ;;
+esac
+
+exec /bin/busybox switch_root /newroot /sbin/init

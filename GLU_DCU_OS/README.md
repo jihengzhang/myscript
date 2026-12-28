@@ -80,9 +80,9 @@ x86-64 UEFI
 - `EFI/embedded-grub.cfg`：EFI 程序内嵌的 stub，搜索并载入 EFI 分区上的外部菜单。
 - `EFI/BOOT/grub.cfg`：实际启动菜单；同目录的 `BOOTX64.EFI` 和该菜单就是写入 ESP 的文件。
 - `EFI/src/grub-2.12/grub-2.12.tar.xz`、`.sig`、`gnu-keyring.gpg`：可随项目归档的上游 GRUB 源码包及其签名材料。源码包 SHA-256 为 `f3c97391f7c4eaa677a78e090c7e97e6dc47b16f655f04683ebd37bef7fe0faa`。`EFI/.build/grub-2.12/` 是从该归档解出的临时源码/构建工作区，不是唯一源码副本。
-- `EFI/build-efi.sh` 只构建 `BOOTX64.EFI`；`EFI/build-initramfs.sh` 需要匹配的 Wind River 根文件系统。实体 USB 的分区、格式化和文件复制步骤目前是本 README 中逐项核验的手工流程，没有自动化整盘写入脚本。
+- `EFI/build-efi.sh` 只构建 `BOOTX64.EFI`；`EFI/build-initramfs.sh` 需要匹配的 Wind River 根文件系统。`EFI/build-install-initramfs.sh` 为 GLU 启动菜单生成独立安装 initramfs；其中的 `EFI/install-to-local-disk.sh` 负责目标盘检查、分区、文件复制、fstab/GRUB UUID 更新和 EFI 文件部署。该安装流程目前只完成静态脚本、GRUB 菜单和扇区布局检查，尚未构建 installer initramfs，也未在 WR6 实机或 64GB 目标盘上执行。
 
-GRUB 菜单提供正常启动、vendor mode 和串口调试三个入口。EFI loader 内置 `efi_gop`、`efi_uga`、`video`、`video_fb`、`all_video` 与 `videoinfo`，并在启动菜单前加载视频驱动，以便查询 UEFI GOP 提供的模式。原系统的 ext3 根分区与 `/usr/g` 不包含在 EFI 目录中，也不会被构建脚本复制或格式化。
+通用 EFI 菜单提供正常启动、vendor mode 和串口调试入口；两份 GLU 专用菜单模板另增加“安装到本地磁盘”入口。EFI loader 内置 `efi_gop`、`efi_uga`、`video`、`video_fb`、`all_video` 与 `videoinfo`，并在启动菜单前加载视频驱动，以便查询 UEFI GOP 提供的模式。原系统的 ext3 根分区与 `/usr/g` 不包含在 EFI 目录中，也不会被 EFI 构建脚本复制或格式化。
 
 ## 准备 GRUB 构建环境
 
@@ -274,6 +274,101 @@ findmnt -rn -M /media/tester/_usr_g
 ```
 
 挂载状态取决于当前操作；本次最终更新两只测试 U 盘后，均已卸载以便安全移除。
+
+## 创建 GLU USB 安装盘并安装到 64GB 本地磁盘
+
+安装盘仍从 GLU USB 启动，但提供两个主要菜单项：第一项正常启动 WR6；第二项启动独立安装 initramfs。安装 initramfs 将 USB 上的根分区和 `/usr/g` 以只读方式挂载，再使用该 WR6 用户空间运行安装脚本。安装脚本先显示“预览 / 安装 / 退出”文本菜单，安装前要求输入目标整盘设备并再次键入 `ERASE /dev/...` 确认。退出会继续正常启动 USB 系统。**脚本不会按磁盘容量自动选择目标盘。**
+
+目前安装确认界面是文本界面。GRUB 或 initramfs 阶段是否能接收触摸输入尚未验证；若触摸无效，需接入 USB 键盘完成选择和确认。安装脚本不依赖完整桌面，不会把运行中的 USB 源盘当目标盘，也会拒绝源盘本身、分区设备和含有已挂载文件系统的磁盘。
+
+### 准备菜单与 initramfs
+
+两个 GLU 菜单模板绑定不同的源系统 UUID 和 `/usr/g` UUID，必须选与 USB 上实际镜像相符的一份：
+
+| USB 来源 | GRUB 菜单模板 |
+| --- | --- |
+| `5332268-4_ES63XXX1.img` | `GLU_DCU_OS/EFI/grub-glu-5332268.cfg` |
+| `GLU5332266-5-CF5332268-5R6 .img` | `GLU_DCU_OS/EFI/grub-glu-5332268-5r6.cfg` |
+
+先将匹配镜像的根文件系统和 `/usr/g` 分区以只读方式挂载到 `SOURCE_ROOT` 及其 `/usr/g` 子目录，并确认两个 UUID 与 GRUB 菜单中的 `root=UUID=...`、`source_g=UUID=...` 一致。两份模板里第二项菜单的源 UUID 仅适用于表中列出的镜像；其他镜像必须先核对 UUID，不能照搬。
+
+例如，若从仓库中的镜像准备构建源，镜像的 p1 是根文件系统、p2 是 `/usr/g`。先以只读 loop 设备打开，并在未挂载状态下做只读文件系统检查：
+
+```sh
+REPO_ROOT=$(git rev-parse --show-toplevel)
+IMAGE="$REPO_ROOT/GLU_DCU_OS/GLU/GLU5332266-5-CF5332268-5R6 .img"
+SOURCE_ROOT='/mnt/glu-source'
+sudo -A mkdir -p "$SOURCE_ROOT"
+LOOP=$(sudo -A losetup --find --show --read-only --partscan "$IMAGE")
+printf 'Read-only loop device: %s\n' "$LOOP"
+sudo -A e2fsck -fn "${LOOP}p1"
+sudo -A e2fsck -fn "${LOOP}p2"
+sudo -A mount -o ro,noload "${LOOP}p1" "$SOURCE_ROOT"
+sudo -A mount -o ro,noload "${LOOP}p2" "$SOURCE_ROOT/usr/g"
+```
+
+只有两个 `e2fsck -fn` 都报告干净、返回成功时才继续。若检查发现错误或待恢复日志，不要对原镜像自动修复；先复制镜像，在副本上卸载后人工评估并修复，再重新只读挂载。使用现有 USB 时也要确保源盘已正常关机，并对未挂载的 root 与 `/usr/g` 分区做同样的离线检查。安装 initramfs 会再次检查，并在任何源分区不干净时拒绝安装。
+
+从仓库根目录执行。以下示例使用 CF5332268-5 R6 菜单；若 USB 使用 ES63XXX1，替换 `GRUB_MENU`。`SOURCE_ROOT` 必须是与该镜像匹配的 WR6 根文件系统：
+
+```sh
+set -eu
+REPO_ROOT=$(git rev-parse --show-toplevel)
+SOURCE_ROOT='/mnt/已只读挂载的GLU根分区'
+GRUB_MENU="$REPO_ROOT/GLU_DCU_OS/EFI/grub-glu-5332268-5r6.cfg"
+
+sudo -A env SOURCE_ROOT="$SOURCE_ROOT" \
+  "$REPO_ROOT/GLU_DCU_OS/EFI/build-initramfs.sh"
+
+sudo -A env SOURCE_ROOT="$SOURCE_ROOT" GRUB_MENU="$GRUB_MENU" \
+  "$REPO_ROOT/GLU_DCU_OS/EFI/build-install-initramfs.sh"
+```
+
+构建器会检查所需的 `sfdisk`、`partprobe`、`mkfs.ext3`、`mkfs.vfat`、`e2fsck`、`dumpe2fs`、`tar` 等工具是否存在于该 WR6 根文件系统；缺少工具或源 UUID/菜单不匹配时应停止，不要把安装 initramfs 部署到 USB。构建成功后，将 USB **自己的** EFI 分区挂载到已核实的挂载点，再复制匹配菜单及两份 initramfs：
+
+```sh
+ESP_MNT='/mnt/已核实的GLU_USB_EFI分区'
+GRUB_MENU="$REPO_ROOT/GLU_DCU_OS/EFI/grub-glu-5332268-5r6.cfg"
+sudo -A findmnt "$ESP_MNT"
+sudo -A test -d "$ESP_MNT/EFI/BOOT"
+sudo -A cp "$GRUB_MENU" "$ESP_MNT/EFI/BOOT/grub.cfg"
+sudo -A cp "$REPO_ROOT/GLU_DCU_OS/EFI/.build/wrl-initramfs-3.10.62.cpio.gz" \
+  "$ESP_MNT/EFI/BOOT/"
+sudo -A cp "$REPO_ROOT/GLU_DCU_OS/EFI/.build/wrl-install-initramfs-3.10.62.cpio.gz" \
+  "$ESP_MNT/EFI/BOOT/"
+sync
+sudo -A sha256sum "$ESP_MNT/EFI/BOOT/BOOTX64.EFI" \
+  "$ESP_MNT/EFI/BOOT/grub.cfg" \
+  "$ESP_MNT/EFI/BOOT/wrl-initramfs-3.10.62.cpio.gz" \
+  "$ESP_MNT/EFI/BOOT/wrl-install-initramfs-3.10.62.cpio.gz"
+sudo -A umount "$ESP_MNT"
+```
+
+复制前务必确认 `ESP_MNT` 确实是启动 U 盘的 EFI 分区，而不是目标计算机磁盘。复制后正常卸载 EFI 分区。安装 initramfs 将 EFI loader、所选 GLU 菜单模板和正常启动 initramfs 一并打包，用于把可独立启动的 EFI 文件部署到目标盘。
+
+若源系统来自前述只读 loop 镜像，完成构建后卸载并解除 loop 设备：
+
+```sh
+sudo -A umount "$SOURCE_ROOT/usr/g"
+sudo -A umount "$SOURCE_ROOT"
+sudo -A losetup -d "$LOOP"
+```
+
+### 目标盘布局与安装行为
+
+当前脚本针对新的 64GB 级本地磁盘，使用 MBR + FAT32 EFI，不执行整盘 `dd`。EFI 分区为 512 MiB；根分区容量从当前源根分区读取并按原容量创建（若目标逻辑扇区较大，则向上取整到整扇区）；`/usr/g` 使用剩余空间。分区起点按 1 MiB 对齐，并根据目标盘逻辑扇区大小调整扇区数：
+
+| 分区 | 布局 | 用途 |
+| --- | --- | --- |
+| 1 | 512 MiB，MBR 类型 `0xEF`，FAT32 | UEFI 启动文件 |
+| 2 | 与源根分区相同或略大于源容量，MBR 类型 `0x83`，ext3 | WR6 根文件系统 |
+| 3 | 磁盘剩余空间，MBR 类型 `0x83`，ext3 | `/usr/g`，格式化时直接使用剩余容量 |
+
+启动第二项后，用户可先选预览目标布局；确认安装时需输入整盘路径（例如 `/dev/sda`，NVMe 设备例如 `/dev/nvme0n1`），检查显示的型号、序列号和容量，然后再次输入完整的 `ERASE <目标整盘路径>`。脚本要求目标至少约 51 GB、必须是未挂载的整盘，并拒绝包含当前 USB 根分区或 `/usr/g` 的设备。**所有目标盘分区都会被重建；目标盘原有内容不可恢复。**
+
+安装时从只读源文件系统分别归档复制 `/` 与 `/usr/g`，保留数字 UID/GID、权限、符号链接和硬链接；不复制运行时 `/dev`、`/proc`、`/sys`、`/run` 等内容。initramfs 在挂载源盘前对两个分区执行只读 `e2fsck -fn`；若文件系统不干净或检查失败，会中止安装，不会自动修复源盘。脚本生成新的 ext3 文件系统 UUID，更新目标 `/etc/fstab` 的 `/`、`/usr/g` 项，复制 GRUB EFI 程序和正常 initramfs，并生成只启动目标根 UUID 的 GRUB 菜单。目标机需关闭 Secure Boot；完成后关机、拔掉 USB，再单独验证本地盘启动。
+
+这是首轮 POC，尚未在真实 64GB 目标盘上验证目标机器的固件、存储控制器、网卡、显示、触摸或应用兼容性。USB 与本地盘不要同时用于启动测试前未核对的相同 UUID 克隆；本脚本会生成新的 root 与 `/usr/g` UUID，但安装后仍应检查实际启动日志与挂载情况。
 
 ## 启动限制与后续改进
 

@@ -5,6 +5,9 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SOURCE_ROOT=${SOURCE_ROOT:-}
 BUILD_DIR=$ROOT/.build
 OUTPUT=${OUTPUT:-$BUILD_DIR/wrl-initramfs-3.10.62.cpio.gz}
+INIT_SCRIPT=${INIT_SCRIPT:-$ROOT/../initramfs/init}
+INSTALLER_SCRIPT=${INSTALLER_SCRIPT:-}
+EFI_PAYLOAD_DIR=${EFI_PAYLOAD_DIR:-}
 
 if [ "$(id -u)" -ne 0 ]; then
   printf 'Run as root to create initramfs device nodes (for example: sudo -A env SOURCE_ROOT=... %s).\n' "$0" >&2
@@ -16,6 +19,22 @@ if [ -z "$SOURCE_ROOT" ] || [ ! -d "$SOURCE_ROOT" ]; then
   exit 1
 fi
 SOURCE_ROOT=$(realpath "$SOURCE_ROOT")
+
+if [ -n "$INSTALLER_SCRIPT" ] || [ -n "$EFI_PAYLOAD_DIR" ]; then
+  if [ -z "$INSTALLER_SCRIPT" ] || [ ! -f "$INSTALLER_SCRIPT" ]; then
+    printf 'INSTALLER_SCRIPT must name an existing installer script.\n' >&2
+    exit 1
+  fi
+  if [ -z "$EFI_PAYLOAD_DIR" ] || [ ! -d "$EFI_PAYLOAD_DIR" ]; then
+    printf 'EFI_PAYLOAD_DIR must name an existing EFI payload directory.\n' >&2
+    exit 1
+  fi
+fi
+
+if [ ! -f "$INIT_SCRIPT" ]; then
+  printf 'Init script not found: %s\n' "$INIT_SCRIPT" >&2
+  exit 1
+fi
 
 for path in \
   bin/busybox.nosuid \
@@ -36,7 +55,8 @@ done
 
 mkdir -p "$BUILD_DIR" "$(dirname "$OUTPUT")"
 STAGE=$(mktemp -d "$BUILD_DIR/initramfs.XXXXXX")
-trap 'rm -rf "$STAGE"' EXIT HUP INT TERM
+trap 'rm -rf "$STAGE"' EXIT
+trap 'exit 1' HUP INT TERM
 
 mkdir -p "$STAGE/bin" "$STAGE/dev" "$STAGE/etc" "$STAGE/newroot" \
   "$STAGE/proc" "$STAGE/sbin" "$STAGE/sys"
@@ -45,8 +65,25 @@ cp "$SOURCE_ROOT/bin/busybox.nosuid" "$STAGE/bin/busybox"
 cp "$SOURCE_ROOT/bin/mount.util-linux" "$STAGE/bin/mount"
 cp "$SOURCE_ROOT/bin/sleep.coreutils" "$STAGE/bin/sleep"
 cp "$SOURCE_ROOT/usr/sbin/findfs" "$STAGE/sbin/findfs"
-cp "$ROOT/../initramfs/init" "$STAGE/init"
+if [ -n "$INSTALLER_SCRIPT" ]; then
+  if [ ! -x "$SOURCE_ROOT/sbin/e2fsck" ]; then
+    printf 'Required Wind River file missing: %s\n' "$SOURCE_ROOT/sbin/e2fsck" >&2
+    exit 1
+  fi
+  if [ ! -x "$SOURCE_ROOT/usr/sbin/chroot" ]; then
+    printf 'Required Wind River file missing: %s\n' "$SOURCE_ROOT/usr/sbin/chroot" >&2
+    exit 1
+  fi
+  cp "$SOURCE_ROOT/sbin/e2fsck" "$STAGE/sbin/e2fsck"
+  cp "$SOURCE_ROOT/usr/sbin/chroot" "$STAGE/sbin/chroot"
+fi
+cp "$INIT_SCRIPT" "$STAGE/init"
 chmod 0755 "$STAGE/init"
+if [ -n "$INSTALLER_SCRIPT" ]; then
+  cp "$INSTALLER_SCRIPT" "$STAGE/install-to-local-disk.sh"
+  chmod 0755 "$STAGE/install-to-local-disk.sh"
+  cp -a "$EFI_PAYLOAD_DIR" "$STAGE/installer-payload"
+fi
 ln -s busybox "$STAGE/bin/sh"
 ln -s /proc/mounts "$STAGE/etc/mtab"
 
