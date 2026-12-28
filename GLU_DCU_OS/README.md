@@ -1,6 +1,6 @@
 # 制作 Wind River Linux 6.0.0.18 UEFI 启动盘
 
-本文记录将现有 Wind River Linux 6.0.0.18 USB 系统盘增加 x86-64 UEFI 启动能力的实测步骤。它不是通用磁盘转换工具：目标盘布局不同、设备身份不确定、命令结果不符时都应停止。
+本文记录将 `DCU/DCU5437777-02Rev2.img` 制作为 Wind River Linux 6.0.0.18 USB 启动盘并增加 x86-64 UEFI 启动能力的实测步骤。镜像按型号存放在 `GLU_DCU_OS/DCU/`；`.img` 文件被忽略，不会提交到 Git。本文不是通用磁盘转换工具：目标盘布局不同、设备身份不确定、命令结果不符时都应停止。
 
 ## 方案与文件
 
@@ -25,8 +25,8 @@ x86-64 UEFI
 首分区从扇区 1 开始，不能直接转换成 GPT；转换会涉及移动或重建现有分区。此方案没有改写两个 ext3 文件系统，也没有实机复测 BIOS 启动。
 本次使用 GRUB 2.12，是因为系统自带 GRUB 2.06 在本案例的 x64 OVMF 与 32 位内核组合中未能加载内核。
 
-- `build-efi.sh`：从已构建的 GRUB 2.12 build tree 生成独立 EFI 程序，输出到 `GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI`。
-- `embedded-grub.cfg`：EFI 程序内嵌的 stub，搜索并载入 EFI 分区上的外部菜单。
+- `EFI/build-efi.sh`：从已构建的 GRUB 2.12 build tree 生成独立 EFI 程序，输出到 `GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI`。
+- `EFI/embedded-grub.cfg`：EFI 程序内嵌的 stub，搜索并载入 EFI 分区上的外部菜单。
 - `EFI/BOOT/grub.cfg`：实际启动菜单；同目录的 `BOOTX64.EFI` 和该菜单就是写入 ESP 的文件。
 
 GRUB 菜单提供正常启动、vendor mode 和串口调试三个入口。EFI loader 内置 `efi_gop`、`efi_uga`、`video`、`video_fb`、`all_video` 与 `videoinfo`，并在启动菜单前加载视频驱动，以便查询 UEFI GOP 提供的模式。原系统的 ext3 根分区与 `/usr/g` 不包含在 EFI 目录中，也不会被构建脚本复制或格式化。
@@ -39,12 +39,12 @@ GRUB 菜单提供正常启动、vendor mode 和串口调试三个入口。EFI lo
 sudo apt-get install build-essential bison flex gnupg util-linux parted dosfstools
 ```
 
-GRUB 源码包、签名和 GNU keyring 归档在 `GLU_DCU_OS/src/grub-2.12/`；解压后的源码树与构建目录放在已忽略的 `GLU_DCU_OS/.build/`。构建前使用隔离 keyring 验证归档：
+GRUB 源码包、签名和 GNU keyring 归档在 `GLU_DCU_OS/EFI/src/grub-2.12/`；解压后的源码树与构建目录放在已忽略的 `GLU_DCU_OS/EFI/.build/`。构建前使用隔离 keyring 验证归档：
 
 ```sh
 REPO_ROOT=$(git rev-parse --show-toplevel)
-WORK="$REPO_ROOT/GLU_DCU_OS/.build"
-SRC="$REPO_ROOT/GLU_DCU_OS/src/grub-2.12"
+WORK="$REPO_ROOT/GLU_DCU_OS/EFI/.build"
+SRC="$REPO_ROOT/GLU_DCU_OS/EFI/src/grub-2.12"
 mkdir -p -m 700 "$WORK/gnupg"
 gpg --batch --homedir "$WORK/gnupg" --import "$SRC/gnu-keyring.gpg"
 gpg --batch --homedir "$WORK/gnupg" \
@@ -58,8 +58,8 @@ GRUB 2.12 发布包缺少 `grub-core/extra_deps.lst`。本次按对应上游 `gr
 
 ```sh
 REPO_ROOT=$(git rev-parse --show-toplevel)
-WORK="$REPO_ROOT/GLU_DCU_OS/.build"
-GRUB_ARCHIVE="$REPO_ROOT/GLU_DCU_OS/src/grub-2.12/grub-2.12.tar.xz"
+WORK="$REPO_ROOT/GLU_DCU_OS/EFI/.build"
+GRUB_ARCHIVE="$REPO_ROOT/GLU_DCU_OS/EFI/src/grub-2.12/grub-2.12.tar.xz"
 
 mkdir -p "$WORK"
 tar -xf "$GRUB_ARCHIVE" -C "$WORK"
@@ -70,15 +70,15 @@ cd "$WORK/grub-2.12/build"
 make -j2
 
 cd "$REPO_ROOT"
-GRUB_BUILD_DIR="$WORK/grub-2.12/build" ./GLU_DCU_OS/build-efi.sh
+GRUB_BUILD_DIR="$WORK/grub-2.12/build" ./GLU_DCU_OS/EFI/build-efi.sh
 ```
 
 脚本会检查 `grub-mkstandalone` 确为 GRUB 2.12，并将输出写到 `GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI`。验证脚本和产物：
 
 ```sh
 REPO_ROOT=$(git rev-parse --show-toplevel)
-BUILD="$REPO_ROOT/GLU_DCU_OS/.build/grub-2.12/build"
-"$BUILD/grub-script-check" "$REPO_ROOT/GLU_DCU_OS/embedded-grub.cfg"
+BUILD="$REPO_ROOT/GLU_DCU_OS/EFI/.build/grub-2.12/build"
+"$BUILD/grub-script-check" "$REPO_ROOT/GLU_DCU_OS/EFI/embedded-grub.cfg"
 "$BUILD/grub-script-check" "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/grub.cfg"
 "$BUILD/grub-file" --is-x86_64-efi "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI"
 file "$REPO_ROOT/GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI"
@@ -106,12 +106,12 @@ ROOT_PART='/dev/已核验的根分区'
 ROOTFS_MNT=$(mktemp -d)
 sudo mount -o ro,noload "$ROOT_PART" "$ROOTFS_MNT"
 SOURCE_ROOT="$ROOTFS_MNT"
-sudo -A env SOURCE_ROOT="$SOURCE_ROOT" ./GLU_DCU_OS/build-initramfs.sh
+sudo -A env SOURCE_ROOT="$SOURCE_ROOT" ./GLU_DCU_OS/EFI/build-initramfs.sh
 sudo umount "$ROOTFS_MNT"
 rmdir "$ROOTFS_MNT"
 ```
 
-`build-initramfs.sh` 使用目标系统的 32 位 BusyBox、`findfs`、`mount` 和运行库，生成 cpio.gz 到 `GLU_DCU_OS/.build/wrl-initramfs-3.10.62.cpio.gz`；该目录被忽略，不把从 Wind River 系统复制出的用户空间二进制提交到仓库。`initramfs/init` 接受 `root=UUID=` / `root=PARTUUID=`，等待最多约 30 秒，找到后只读挂载 ext3 根分区并切换到真实 init；目前仅验证了 UUID 路径。当前菜单从启动 ESP 加载 initramfs，不依赖固定的 ESP UUID。
+`EFI/build-initramfs.sh` 使用目标系统的 32 位 BusyBox、`findfs`、`mount` 和运行库，生成 cpio.gz 到 `GLU_DCU_OS/EFI/.build/wrl-initramfs-3.10.62.cpio.gz`；该目录被忽略，不把从 Wind River 系统复制出的用户空间二进制提交到仓库。`initramfs/init` 接受 `root=UUID=` / `root=PARTUUID=`，等待最多约 30 秒，找到后只读挂载 ext3 根分区并切换到真实 init；目前仅验证了 UUID 路径。当前菜单从启动 ESP 加载 initramfs，不依赖固定的 ESP UUID。
 
 这次新测试盘制作时枚举为 `/dev/sdc`，第 3 分区几何为 `start=7792640,size=262144,type=ef`，ESP UUID 为 `C056-C95F`。菜单 SHA-256 为 `84efbc50e62e979cd16a1ea94bb4fdbdc77179aacb6cd4dd9a771c89ca1424ab`；实体盘旧 initramfs SHA-256 为 `85827b5a9679b9d5ab37344acec4bd496a254cc29cf4603fccb57db881eaf4ef`，该版本存在上述 BusyBox 问题。修正后的 QEMU 测试归档 SHA-256 为 `a903f2d4c4d01d8f858b5c69f1a4c761f47c3e09d76d989e12c8fa6a73b64a4d`，尚未部署实体盘；重建归档不保证哈希相同。设备名会变化，操作前必须重新核验型号、序列号、容量和分区表。曾观测到 USB reset/device offline 及块设备读写 I/O 错误；initramfs 可处理设备枚举延迟、按 UUID 找根并减少早期根分区写入，但不能修复文件系统损坏，也不能防止 USB 断连或硬件 I/O 故障。若日志再次出现 `device offline`、`I/O error` 或文件系统 remount-ro，应先排查端口、连接和介质，停止启动盘写入；不要在仍挂载时拔盘。
 
@@ -182,7 +182,7 @@ test "$(sudo blockdev --getsz "$PART3")" = '262144'
 
 ```sh
 ESP_SOURCE="$PWD/GLU_DCU_OS/EFI"
-INITRAMFS_SOURCE="$PWD/GLU_DCU_OS/.build/wrl-initramfs-3.10.62.cpio.gz"
+INITRAMFS_SOURCE="$PWD/GLU_DCU_OS/EFI/.build/wrl-initramfs-3.10.62.cpio.gz"
 ESP_MNT=$(mktemp -d)
 
 sudo mkfs.vfat -F 32 -n EFI "$PART3"
