@@ -324,7 +324,9 @@ sudo -A env SOURCE_ROOT="$SOURCE_ROOT" GRUB_MENU="$GRUB_MENU" \
   "$REPO_ROOT/GLU_DCU_OS/EFI/build-install-initramfs.sh"
 ```
 
-构建器会检查所需的 `sfdisk`、`partprobe`、`mkfs.ext3`、`mkfs.vfat`、`e2fsck`、`dumpe2fs`、`tar` 等工具是否存在于该 WR6 根文件系统；缺少工具或源 UUID/菜单不匹配时应停止，不要把安装 initramfs 部署到 USB。构建成功后，将 USB **自己的** EFI 分区挂载到已核实的挂载点，再复制匹配菜单及两份 initramfs：
+构建器会检查所需的 `sfdisk`、`partprobe`、`mkfs.ext3`、`mkfs.vfat`、`e2fsck`、`dumpe2fs`、`tar` 等工具是否存在于该 WR6 根文件系统；缺少工具或源 UUID/菜单不匹配时应停止，不要把安装 initramfs 部署到 USB。**目前记录中的原始 GLU 镜像曾检测到待恢复日志；安装启动会在任何写盘前拒绝不干净的 root 或 `/usr/g`。**先在离线副本上评估并修复，或确保 USB 正常关机后离线检查确认干净。不要为试运行而绕过检查。
+
+构建成功后，将 USB **自己的** EFI 分区挂载到已核实的挂载点，再复制匹配菜单及两份 initramfs：
 
 ```sh
 ESP_MNT='/mnt/已核实的GLU_USB_EFI分区'
@@ -345,6 +347,18 @@ sudo -A umount "$ESP_MNT"
 ```
 
 复制前务必确认 `ESP_MNT` 确实是启动 U 盘的 EFI 分区，而不是目标计算机磁盘。复制后正常卸载 EFI 分区。安装 initramfs 将 EFI loader、所选 GLU 菜单模板和正常启动 initramfs 一并打包，用于把可独立启动的 EFI 文件部署到目标盘。
+
+### 在目标计算机上分阶段验证
+
+把**构建出的安装 initramfs 和菜单文件**复制到 U 盘后，可以在目标计算机上先做非破坏性验证，但并不等于已能安全安装：
+
+1. 从 UEFI USB 启动，先确认原有“正常启动”项仍能进入 WR6。
+2. 选择“Install to local disk (64GB)”。确认安装 initramfs 能找到 USB 的 root 和 `/usr/g`、通过只读文件系统检查，并出现文本菜单。触摸输入尚未验证；触摸无响应时可用 USB 键盘。
+3. 只选择预览选项，检查目标盘型号、序列号、容量和分区布局；退出后确认能继续启动 USB。预览不会改动磁盘。
+4. **首次实际安装仅使用明确可擦除的空白/测试磁盘**，不可拿目标机唯一系统盘或含有资料的盘试验。对照屏幕上的设备路径和序列号，再输入完整擦除确认词。安装会重建整块所选磁盘的分区表及文件系统。
+5. 只有安装完成、关机拔掉 USB 后，才单独验证本地盘启动；随后再检查根分区、`/usr/g`、网卡、显示、触摸和应用。
+
+因此，“把脚本写进 U 盘”本身不够：GRUB 菜单引用的是构建好的 `wrl-install-initramfs-3.10.62.cpio.gz`，该 initramfs 才包含脚本和安装工具。先按上一节从匹配且干净的 WR6 源构建 initramfs，再复制菜单和 initramfs。当前代码仅做静态检查，尚未实机验证；即使预览通过，第一次真实写盘也应使用可丢弃测试盘。
 
 若源系统来自前述只读 loop 镜像，完成构建后卸载并解除 loop 设备：
 

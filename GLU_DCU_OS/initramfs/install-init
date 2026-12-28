@@ -8,7 +8,7 @@ export LC_ALL
 panic()
 {
   printf 'installer initramfs: %s\n' "$*" > /dev/console
-  exec /bin/sh
+  exec /bin/sh </dev/console >/dev/console 2>&1
 }
 
 resolve_device()
@@ -74,6 +74,10 @@ if [ "$install_mode" = 1 ]; then
   mkdir /newroot/tmp/wrl-installer || panic "cannot create installer payload mount point"
   mount --bind /installer-payload /newroot/tmp/wrl-installer \
     || panic "cannot expose the installer payload to the source system"
+  : > /newroot/tmp/install-to-local-disk.sh \
+    || panic "cannot create installer script mount point"
+  mount --bind /install-to-local-disk.sh /newroot/tmp/install-to-local-disk.sh \
+    || panic "cannot expose the installer script to the source system"
 
   WR6_SOURCE_ROOT_DEVICE=$rootdev
   WR6_SOURCE_G_DEVICE=$gdev
@@ -83,12 +87,15 @@ if [ "$install_mode" = 1 ]; then
   export WR6_SOURCE_ROOT_DEVICE WR6_SOURCE_G_DEVICE
   export WR6_SOURCE_ROOT_UUID WR6_SOURCE_G_UUID WR6_INSTALL_PAYLOAD
 
-  if /sbin/chroot /newroot /bin/sh -s < /install-to-local-disk.sh; then
+  if /sbin/chroot /newroot /bin/sh /tmp/install-to-local-disk.sh \
+    </dev/console >/dev/console 2>&1; then
     installer_status=0
   else
     installer_status=$?
   fi
 
+  umount /newroot/tmp/install-to-local-disk.sh \
+    || panic "cannot unmount installer script"
   umount /newroot/tmp/wrl-installer || panic "cannot unmount installer payload"
   umount /newroot/tmp || panic "cannot unmount installer temporary filesystem"
   if [ "$devtmpfs_mounted" = 1 ]; then
