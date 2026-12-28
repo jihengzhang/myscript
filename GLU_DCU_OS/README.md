@@ -31,6 +31,43 @@ x86-64 UEFI
 
 GRUB 菜单提供正常启动、vendor mode 和串口调试三个入口。EFI loader 内置 `efi_gop`、`efi_uga`、`video`、`video_fb`、`all_video` 与 `videoinfo`，并在启动菜单前加载视频驱动，以便查询 UEFI GOP 提供的模式。原系统的 ext3 根分区与 `/usr/g` 不包含在 EFI 目录中，也不会被构建脚本复制或格式化。
 
+## 启动模式与磁盘分区概念
+
+**BIOS/UEFI 描述固件如何启动，MBR/GPT 描述磁盘如何记录分区；它们是两个不同维度。** BIOS 常与 MBR 配合，UEFI 常与 GPT 配合，但 UEFI 在固件支持时也能从 MBR 磁盘启动。本案例保留 MBR，只新增 MBR 类型 `0xEF` 的 FAT32 EFI 分区（ESP）；并非把磁盘转换成 GPT。UEFI 固件对 MBR 磁盘及 ESP 类型的支持有差异，因此此布局不能保证适用于所有机器。
+
+### BIOS 与 UEFI 启动链
+
+- **传统 BIOS + MBR：** BIOS 读取并执行磁盘 LBA 0 中的 MBR 引导代码；引导代码再加载 GRUB 等 bootloader，由 bootloader 加载 Linux kernel 和可选的 initramfs。MBR 的 Active/Bootable 标志是否需要，取决于具体引导代码，不是所有 BIOS 启动的通用要求。
+- **UEFI + MBR（本案例）：** 固件识别 MBR 上的 FAT32 ESP，通过启动项或可移动介质回退路径加载 `\EFI\BOOT\BOOTX64.EFI`；本案例由 GRUB EFI 程序读取同目录的 `grub.cfg`，再加载 kernel 和 initramfs。ESP 不必是第一个分区，但固件的启动项和回退行为各不相同。Secure Boot 还会验证启动链签名；本案例的 EFI 程序未签名，所以必须关闭 Secure Boot。
+
+### LBA、MBR、GPT 与 ESP
+
+- **LBA（Logical Block Addressing）** 是逻辑扇区编号；LBA 0 是磁盘首扇区。按常见的 512 字节逻辑扇区计算，LBA 2048 对应 1 MiB。
+- **MBR（Master Boot Record）** 位于 LBA 0。传统 512 字节格式包含引导代码、四个分区表项和 `55 AA` 签名；最多四个主分区，使用扩展分区可再划分逻辑分区。其 32 位扇区地址在 512 字节逻辑扇区下通常将可寻址容量限制在约 2 TiB。MBR 没有标准的分区表 CRC 或备份副本。
+- **GPT（GUID Partition Table）** 通常在 LBA 1 放主 Header，后续扇区存分区项，并在磁盘末尾保存备份；主、备结构有 CRC32 校验。分区类型和每个分区的唯一身份使用 GUID，常见实现通常支持 128 个分区。GPT 提供更好的扩展性和分区表冗余，但不会自动修复 ext3 文件内容，也不保证系统更快启动。
+- **ESP（EFI System Partition）** 是 UEFI 固件读取 EFI 可执行文件的分区，通常使用 FAT。GPT 上的 ESP 有标准 Type GUID `C12A7328-F81F-11D2-BA4B-00A0C93EC93B`；MBR 上常用类型码 `0xEF`。它可以位于磁盘上的任意分区位置。
+
+本案例第一个 ext3 分区从 **LBA 1** 开始；而 GPT 的主 Header 和分区项数组也占用磁盘开头的扇区。因此不能直接、无损地把当前布局原地改成 GPT，不能假定转换工具可以保留该分区。若需要 GPT，建议先完整备份，再在另一块测试盘上重新分区和恢复数据，并在目标硬件上验证后再考虑迁移。
+
+### UUID、PARTUUID 与启动参数
+
+- **文件系统 UUID** 存在文件系统元数据中。GRUB 的 `search --fs-uuid` 用它寻找含有 GRUB 配置、kernel 等文件的分区；Linux 内核参数 `root=UUID=...`（或 initramfs）用它寻找根文件系统。这两者可以指向不同分区。本案例菜单所在的 ESP 与 ext3 根分区就是不同分区。
+- **PARTUUID** 标识分区而非文件系统。MBR 上 Linux 通常用磁盘签名和分区号生成它；GPT 则在分区项中保存独立的分区 GUID。MBR 转 GPT、改变 MBR 磁盘签名或分区编号都可能改变 PARTUUID，即使文件系统 UUID 未变。整盘克隆还可能造成重复的文件系统 UUID 或 PARTUUID。
+- **GPT Disk GUID** 标识整块 GPT 磁盘，不等同于分区 PARTUUID 或文件系统 UUID。
+
+检查启动模式、磁盘布局和配置引用时，可在原系统中只读收集信息：
+
+```sh
+fdisk -l
+blkid
+cat /proc/cmdline
+cat /etc/fstab
+ls /sys/firmware/efi
+efibootmgr -v
+```
+
+`/sys/firmware/efi` 通常只在以 UEFI 模式启动时存在；`efibootmgr` 也需要 UEFI 环境。迁移前应逐项核对 GRUB 配置、内核命令行、`/etc/fstab`、initramfs 和应用脚本引用的是设备名、文件系统 UUID 还是 PARTUUID，并避免在同一台机器上连接标识重复的克隆盘。
+
 ## 准备 GRUB 构建环境
 
 准备 C 编译器、`make`、`bison`、`flex` 等 GRUB 构建依赖，以及分区/文件系统工具 `util-linux`、`parted`、`dosfstools`。Debian/Ubuntu 可先安装：
