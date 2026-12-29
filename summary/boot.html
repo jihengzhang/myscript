@@ -26,7 +26,7 @@
       <div id="noResults" class="no-results"><h2>未找到相关内容</h2><p>尝试更简短的关键词；可到<a href="index.html">首页全站搜索</a>。</p></div>
       <section id="boot" class="section searchable"><div class="section-head"><h2><span class="section-no">03</span> 系统启动：BIOS、UEFI、GPT、MBR</h2><span class="meta">先确认固件模式，再选择分区布局</span></div><p>本章按“启动基础 → UEFI 引导链 → 操作系统启动 → 安装介质 → 安装实践 → 排障与实验”的顺序整理；编号统一采用 03.xx（主题）和 03.xx.yy（小节）。</p>
 <nav class="quick-links" aria-label="第 03 章目录">
-          <a href="#boot-foundations">启动基础</a><a href="#uefi-startup">UEFI、GRUB 与 Secure Boot</a><a href="#os-startup">操作系统启动链</a><a href="#boot-media">安装介质与 U 盘</a><a href="#windows-installation">Windows 11 安装</a><a href="#boot-diagnostics">故障排查</a><a href="#legacy-lab">Wind River UEFI 实验</a><a href="#sources">参考资料</a>
+          <a href="#boot-foundations">启动基础</a><a href="#uefi-startup">UEFI、GRUB 与 Secure Boot</a><a href="#os-startup">操作系统启动链</a><a href="#kernel-initramfs">内核与 initramfs</a><a href="#boot-media">安装介质与 U 盘</a><a href="#windows-installation">Windows 11 安装</a><a href="#boot-diagnostics">故障排查</a><a href="#legacy-lab">Wind River UEFI 实验</a><a href="#grub-efi-elf-build">GRUB 构建与 ELF / EFI</a><a href="#sources">参考资料</a>
         </nav>
 <section class="chapter-group" id="boot-foundations"><h3>03.01 启动基础：固件、ESP 与分区表</h3>
 <div class="uefi-summary-header">
@@ -852,7 +852,7 @@ set        # 查看 GRUB 环境变量</code></pre>
   <ol>
     <li><strong>引导：</strong>UEFI 系统通常从 ESP 启动 <code>grubx64.efi</code>；启用 Secure Boot 时，一些发行版会先启动已签名的 <code>shimx64.efi</code> 再加载 GRUB。也有不使用 GRUB 的方案。</li>
     <li><strong>选择内核：</strong>引导程序加载内核、可能存在的 initramfs，传递内核命令行，例如 <code>root=</code> 参数。</li>
-    <li><strong>早期用户空间：</strong>如果使用 initramfs，它提供临时根文件系统，加载必要驱动或解锁 / 发现存储，然后切换到真正的根文件系统；有些系统可以直接挂载根文件系统。</li>
+    <li><strong>早期用户空间：</strong>如果使用 initramfs，它提供内存中的初始根文件系统，可以加载必要驱动或解锁 / 发现存储；多数系统随后切换到磁盘根文件系统，诊断或安装环境也可能继续使用内存中的根文件系统。有些系统可以直接挂载根文件系统。</li>
     <li><strong>系统服务：</strong>内核启动 PID 1，常见为 systemd，也可能是其他 init。服务就绪后进入图形登录、终端或业务应用。</li>
   </ol>
   <p>BIOS 模式下，GRUB 的早期代码通常从磁盘引导代码开始，后续阶段加载内核；UEFI 模式则运行 EFI 程序。Linux 的具体文件名和路径因发行版而异。</p>
@@ -884,6 +884,24 @@ initrd /boot/x86_64/loader/initrd</code></pre>
         <p>正式根文件系统可能位于需要额外驱动的存储设备、加密卷、RAID、LVM 或网络上。initrd 可以携带驱动、工具和脚本，帮助内核找到并准备这些资源。安装盘还可能携带启动安装程序所需的早期环境。</p>
         <h5>initrd 和 initramfs 是一回事吗？</h5>
         <p><code>initrd</code> 原指较早的初始 RAM 磁盘机制；<code>initramfs</code> 是现代 Linux 常用的初始内存文件系统机制。日常和 GRUB 命令中，大家仍常用 <code>initrd</code> 泛指启动时加载的初始镜像，因此文件名或 GRUB 命令叫 <code>initrd</code>，并不能单凭名字断定其内部采用哪种格式。</p>
+        <h5 id="kernel-initramfs"><code>bzImage</code>、<code>initramfs.gz</code> 与根文件系统：本项目实例</h5>
+        <div class="table-wrap"><table>
+          <thead><tr><th>组件</th><th>作用与来源</th><th>与其他组件的关系</th></tr></thead>
+          <tbody>
+            <tr><td><code>bzImage</code></td><td>已编译的 x86 Linux 内核映像；本实验及诊断盘复用 Wind River 3.10.62 内核，具体来源和版本应以各镜像记录为准。</td><td>负责内存、进程、设备驱动、网络与文件系统等内核功能。构建 GRUB 或重新打包外部 initramfs 不会重新编译或修改它；内核参数可影响部分运行行为。</td></tr>
+            <tr><td><code>initramfs.gz</code></td><td>外部 gzip 压缩 cpio 归档；本诊断盘打包 <code>/init</code>、BusyBox、诊断脚本和可选的硬件工具及其共享库。</td><td>由 GRUB 与内核分别加载；内核处理归档并运行其中的 <code>/init</code>。它是用户空间文件，不是 <code>bzImage</code> 本身。</td></tr>
+            <tr><td>根文件系统 <code>/</code></td><td>程序运行时看到的目录树；可以是初始内存根，也可以是磁盘上的已安装系统。</td><td>目录名称相同不等于文件相同。<code>/proc</code>、<code>/sys</code>、<code>/dev</code> 等由内核运行时提供或管理，不是普通的持久文件目录。</td></tr>
+          </tbody>
+        </table></div>
+        <p>例如诊断盘第一分区含 <code>EFI/GLUDIAG/bzImage</code>、<code>EFI/GLUDIAG/initramfs.gz</code> 和 <code>grub.cfg</code>：GRUB 的 <code>linux</code> 与 <code>initrd</code> 命令分别加载内核和归档。第二分区 <code>GLUDIAG</code> 保存标记、日志和测试文件，不是存放内核的分区。详细文件树见 <a href="../GLU_DCU_OS/GLU_Diagnosis/README.md">诊断盘 README</a>。</p>
+        <p>诊断盘使用的 Ubuntu 32 位 BusyBox 是<strong>用户空间可执行程序</strong>，提供 <code>ls</code>、<code>cat</code> 等命令，运行时调用 Wind River 内核；这不意味着诊断盘使用 Ubuntu 内核。诊断脚本、<code>lsusb</code>、<code>lspci</code>、<code>ethtool</code> 和设备 ID 数据库也不是内核驱动。内核驱动可以编入 <code>bzImage</code>，也可能作为与内核兼容的 <code>.ko</code> 模块提供；最新诊断镜像的外部分区和 initramfs 未打包 <code>.ko</code>，不能据此断定哪些驱动已内建。为旧内核增加 I225 驱动需核实模块支持、内核配置、源码及兼容性，不能仅凭增加用户空间命令解决。</p>
+        <h5>谁决定切换到磁盘根分区？</h5>
+        <p><code>grub.cfg</code> 选择要加载的内核和初始镜像，并可传入 <code>root=</code>；通常由初始镜像内的 <code>/init</code> 解释相关参数并决定后续操作。没有可用的初始 <code>/init</code> 时，内核也可以根据配置和参数直接挂载根文件系统。具体行为以所用内核和启动脚本为准。</p>
+        <ul>
+          <li><strong>原 Wind River 系统的后续 UEFI 实验：</strong><a href="../GLU_DCU_OS/initramfs/init">initramfs/init</a> 根据 UUID 找磁盘、将根分区挂载到 <code>/newroot</code>，再执行 <code>switch_root /newroot /sbin/init</code>。</li>
+          <li><strong>独立 GLU 诊断盘：</strong><a href="../GLU_DCU_OS/GLU_Diagnosis/init">诊断盘 init</a> 不执行 <code>switch_root</code>，而是在初始内存根中进入 shell。最新诊断版尝试将匹配的诊断数据分区挂载到 <code>/u-disk</code>；它不是新的根文件系统。写入前应先确认挂载，<code>/tmp</code> 中的数据关机后不会保留。</li>
+        </ul>
+        <p>两种 initramfs 的构建来源也不同：原系统的试验版本使用匹配 Wind River 用户空间的工具和库；独立诊断版使用已编译的静态 BusyBox、诊断脚本及可选 Wind River 工具，再打包为 cpio.gz。两者都不是重新编译内核；如果要修改内核本身，需要对应源码、配置和构建工具链。</p>
         <div class="note">本机只读检查显示，这张 SLE 安装盘的 <code>/boot/x86_64/loader/initrd</code> 大小为 163,694,568 字节（约 156 MiB），<code>file</code> 将它识别为 XZ 压缩数据。这说明了外层压缩格式，但仅凭这一结果不能断言其内部全部内容。镜像载入和解压会占用 RAM；实际占用取决于格式及启动阶段。</div>
         <div class="warning">initrd 不是内核本身，也不必然是最终操作系统的完整镜像。它的程序仍由 Linux 内核运行；同时，Secure Boot 是否验证 initrd 内容取决于发行版的具体启动链，不能仅凭开启 Secure Boot 就假定整个镜像受验证。</div>
       </section>
@@ -1484,6 +1502,21 @@ sha256sum "$WORK/single-disk.img"</code></pre></div>
         <p>两次 SHA-256 应一致。镜像原本几乎没有足够尾部空间，因此只在副本末尾扩容；不移动原分区、不把 MBR 转成 GPT。下面的 128 MiB ESP 从对齐的扇区 7792640 开始，且仅适用于上述布局。</p>
         <h5>准备 GRUB 2.12 和内嵌配置</h5>
         <p><strong>本次实体 U 盘制作的可重复入口：</strong>构建脚本和内嵌 stub 位于仓库的 <a href="../GLU_DCU_OS/README.md">GLU_DCU_OS/README.md</a>、<a href="../GLU_DCU_OS/build-efi.sh">build-efi.sh</a> 和 <a href="../GLU_DCU_OS/embedded-grub.cfg">embedded-grub.cfg</a>；最终文件为 <a href="../GLU_DCU_OS/EFI/BOOT/BOOTX64.EFI">BOOTX64.EFI</a> 和 <a href="../GLU_DCU_OS/EFI/BOOT/grub.cfg">grub.cfg</a>。下方手工构建示例用于说明隔离实验的构建方式；重做实体 U 盘时，以新 README 中的文件和步骤为准。</p>
+        <h5 id="grub-efi-elf-build">GRUB 源码、ELF 中间文件和 EFI 启动文件</h5>
+        <p>GRUB（GRand Unified Bootloader）是开源引导程序，可按<strong>目标处理器架构和固件接口</strong>构建不同版本；它不是 Linux 内核，也不是每个操作系统必须使用的引导器。UEFI 可启动不同的 EFI 程序；Windows 通常使用 Windows Boot Manager。Legacy BIOS 也可使用针对 BIOS 构建的 GRUB，不能直接把本例的 UEFI 程序当作 BIOS 启动代码。</p>
+        <p><code>EFI/BOOT/BOOTX64.EFI</code> 是 x86-64 UEFI 可移动介质的默认入口路径，<strong>文件名不决定其内容</strong>：它可能是 GRUB、shim 或其他 EFI 应用。本案例由 GRUB 源码生成，该文件本身就是 GRUB，而不是在它之后才出现另一个必需的 GRUB 程序。</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>本案例中的文件</th><th>格式与用途</th></tr></thead>
+          <tbody>
+            <tr><td><code>grub-mkstandalone</code></td><td>在 Linux 制作机上运行的 GRUB 构建工具；本机实测为 x86-64 ELF 可执行程序。</td></tr>
+            <tr><td><code>grub-core/linux.mod</code></td><td>编译得到的 GRUB 模块；本机实测为 x86-64 ELF 可重定位文件。它实现 GRUB 的 Linux 加载功能，<strong>不是</strong> Linux 内核的 <code>.ko</code> 驱动。</td></tr>
+            <tr><td><code>BOOTX64.EFI</code></td><td><code>grub-mkstandalone -O x86_64-efi</code> 生成的最终 UEFI 应用；本机 <code>grub-file</code> 验证为 x86-64 EFI，<code>file</code> 识别为 PE32+，不是 ELF。PE32+ 也是 Windows 所用的文件格式家族；这不意味着该文件是 Windows 程序。</td></tr>
+            <tr><td><code>grub.cfg</code></td><td>GRUB 配置脚本，可定义菜单、搜索设备、内核路径及启动参数；它不是 UEFI 固件直接执行的 EFI 二进制。</td></tr>
+          </tbody>
+        </table></div>
+        <p>因此，<strong>构建过程中可以出现 ELF 工具和模块，但本项目交给 x86-64 UEFI 的最终文件是 PE32+ 格式的 <code>BOOTX64.EFI</code>，不是 <code>BOOTX64.elf</code></strong>。其他目标架构或固件使用不同构建目标和产物，不能只改扩展名来转换格式。</p>
+        <p>当前项目的 <a href="../GLU_DCU_OS/build-efi.sh">build-efi.sh</a> 使用已编译的 GRUB 2.12 build tree：以 <code>-d</code> 指定 <code>grub-core</code>，以 <code>-O x86_64-efi</code> 选择目标，并通过 <code>--modules</code> 打包磁盘、文件系统、Linux 加载和视频等 GRUB 模块；它将 <a href="../GLU_DCU_OS/embedded-grub.cfg">embedded-grub.cfg</a> 作为内嵌 stub 写入 EFI 程序。该 stub 搜索并加载 EFI 分区上的 <a href="../GLU_DCU_OS/EFI/BOOT/grub.cfg">外部菜单</a>。脚本会覆盖仓库中的输出 EFI 文件，执行前应备份并确认路径；完整构建步骤和签名校验注意事项见 <a href="../GLU_DCU_OS/README.md">项目 README</a>。</p>
+        <p>下面的隔离实验采用另一种配置：它直接把实验菜单 <code>$WORK/grub.cfg</code> 嵌入 EFI 文件，并不是上述项目脚本的“内嵌 stub + 外部菜单”。两种做法不要混用。构建 GRUB 只生成引导程序，<strong>不编译或修改</strong>已有的 <code>bzImage</code>；菜单可以指定内核、initramfs 和参数。Linux 内核启动后，是否切换到磁盘根目录通常由 initramfs 的 <code>/init</code> 决定：本实验的后续版本使用 <code>switch_root</code>；独立诊断盘则保留内存根目录，详见 <a href="../GLU_DCU_OS/GLU_Diagnosis/README.md">GLU 诊断盘说明</a>。</p>
         <p>使用可信来源取得并按发布说明校验 <a href="https://ftp.gnu.org/gnu/grub/grub-2.12.tar.xz">GRUB 2.12 源码</a>及<a href="https://ftp.gnu.org/gnu/grub/grub-2.12.tar.xz.sig">签名</a>；还需要 C 编译工具、make、bison、flex、sed 和 awk。该发布包缺少 <code>grub-core/extra_deps.lst</code>，<a href="https://lists.gnu.org/archive/html/grub-devel/2023-12/msg00054.html">上游邮件</a>确认了这个问题；本次使用 <a href="https://github.com/rhboot/grub2/blob/grub-2.12/grub-core/extra_deps.lst">grub-2.12 对应文件</a>，内容为一行 <code>depends bli part_gpt</code>。以下将校验后的源码包放到实验目录，再在该目录中构建，构建失败时不要继续。</p>
         <div class="command"><pre><code>cd "$WORK"
 tar -xf grub-2.12.tar.xz
@@ -1511,6 +1544,10 @@ mkdir -p efi/EFI/BOOT
 build/grub-mkstandalone -d "$WORK/build/grub-core" -O x86_64-efi \
   --locales='' --fonts='' --themes='' -o "$WORK/efi/EFI/BOOT/BOOTX64.EFI" \
   "/boot/grub/grub.cfg=$WORK/grub.cfg"</code></pre></div>
+        <p><code>configure --with-platform=efi --target=x86_64</code> 选择 GRUB 的目标固件和架构，<code>make</code> 编译工具及模块；<code>grub-mkstandalone</code> 再将模块和指定的菜单配置打包为 EFI 程序。以下只检查实验目录中的文件格式，不写磁盘：</p>
+        <div class="command"><pre><code>file "$WORK/build/grub-mkstandalone" "$WORK/build/grub-core/linux.mod" \
+  "$WORK/efi/EFI/BOOT/BOOTX64.EFI"
+"$WORK/build/grub-file" --is-x86_64-efi "$WORK/efi/EFI/BOOT/BOOTX64.EFI" &amp;&amp; echo "x86-64 EFI 格式检查通过"</code></pre></div>
         <p><code>search</code> 用文件系统 UUID 找到 GRUB 的内核文件；<code>root=/dev/sda1</code> 则是内核自己的根设备参数，两者不是一回事。原参数只等待一秒时，虚拟 USB 尚未出现，导致根挂载失败；<code>rootwait</code> 会等待设备出现，也可能因设备不存在而一直等待。<code>console</code> 是测试用屏幕和串口输出。设备名在其他机器可能变化；本旧系统无 initrd，不能未经验证改为 <code>root=UUID=...</code>。同 UUID 的多个盘会使 <code>search</code> 结果不确定。</p>
         <h5>在副本中追加 EFI 分区</h5>
         <p>确认当前目录为实验目录、<code>single-disk.img</code> 是独立副本而非原盘。先建立分区，再单独制作 FAT32 文件系统并写入该分区；这些命令只针对普通文件，不需要挂载或管理员权限。</p>
@@ -1525,7 +1562,7 @@ mmd -i esp.img ::/EFI ::/EFI/BOOT
 mcopy -i esp.img efi/EFI/BOOT/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI
 mdir -i esp.img ::/EFI/BOOT
 dd if=esp.img of=single-disk.img bs=512 seek=7792640 conv=notrunc status=progress</code></pre></div>
-        <p>本实验比较了副本与原镜像的 MBR 前 446 字节及原分区数据，一致；分区表已增加第三项。<strong>BIOS 启动未复测</strong>，不能据此保证旧启动方式仍工作。EFI 文件内嵌的是定位外部 <code>EFI/BOOT/grub.cfg</code> 的 stub：只修改菜单时更新 EFI 分区上的 <code>grub.cfg</code> 即可；只有修改内嵌 stub 或 GRUB 模块时才需要重新运行 <code>grub-mkstandalone</code>。</p>
+        <p>本实验比较了副本与原镜像的 MBR 前 446 字节及原分区数据，一致；分区表已增加第三项。<strong>BIOS 启动未复测</strong>，不能据此保证旧启动方式仍工作。上述隔离实验的菜单嵌在 EFI 文件中，修改菜单需重新打包 EFI；后续项目脚本改为内嵌定位外部 <code>EFI/BOOT/grub.cfg</code> 的 stub，此时单独修改外部菜单无需重新打包，修改 stub 或 GRUB 模块则需重建。</p>
         <h5>在隔离虚拟机中验证</h5>
         <p>确认本机 OVMF 路径；下面使用独立变量文件和 <code>snapshot=on</code>，不联网，只接入副本作为虚拟 USB。示例用软件模拟以避免依赖 KVM；运行可能较慢。观察串口，结束用 Ctrl+C，虚拟机内的写入不会保存到镜像。</p>
         <div class="command"><pre><code>cd "$WORK"

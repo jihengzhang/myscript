@@ -1,16 +1,38 @@
 #!/bin/sh
 set -eu
 
+case "${1:-}" in
+    '') [ "$#" -eq 0 ] || exit 1; mode=test ;;
+    --mount) [ "$#" -eq 1 ] || exit 1; mode=mount ;;
+    --save-log)
+        [ "$#" -eq 2 ] && [ -f "$2" ] && [ -r "$2" ] || {
+            echo "Usage: diag-usb --save-log REPORT" >&2
+            exit 1
+        }
+        mode=save
+        report=$2
+        ;;
+    *) echo "Usage: diag-usb [--mount | --save-log REPORT]" >&2; exit 1 ;;
+esac
+
 marker=$(cat /etc/diag-id)
 found=
 count=0
 mounted=0
+restore_rw=0
 cleanup() {
     if [ "$mounted" -eq 1 ]; then
         umount /mnt/diag || echo "WARNING: could not unmount /mnt/diag." >&2
     fi
+    if [ "$restore_rw" -eq 1 ]; then
+        mount -o remount,rw /u-disk || echo "WARNING: /u-disk remains read-only." >&2
+    fi
 }
 trap cleanup EXIT
+if grep -q ' /mnt/diag ' /proc/mounts; then
+    echo "/mnt/diag is already mounted; refusing to scan." >&2
+    exit 1
+fi
 for part in /sys/class/block/*; do
     [ -f "$part/partition" ] || continue
     name=${part##*/}
@@ -22,51 +44,79 @@ for part in /sys/class/block/*; do
     dev=/dev/$name
     [ -b "$dev" ] || continue
     if grep -q "^$dev " /proc/mounts; then
-        echo "$dev is already mounted; refusing to run." >&2
-        exit 1
+        if ! grep -q "^$dev /u-disk vfat rw[, ]" /proc/mounts; then
+            echo "$dev is already mounted elsewhere or is not writable; refusing to run." >&2
+            exit 1
+        fi
+        check_dir=/u-disk
+    else
+        if ! mount -t vfat -o ro "$dev" /mnt/diag 2>/dev/null; then
+            echo "Skipping $dev: not a readable FAT partition."
+            continue
+        fi
+        mounted=1
+        check_dir=/mnt/diag
     fi
-    if ! mount -t vfat -o ro "$dev" /mnt/diag 2>/dev/null; then
-        echo "Skipping $dev: not a readable FAT partition."
-        continue
-    fi
-    mounted=1
-    if [ -f /mnt/diag/GLUDIAG.ID ] && [ "$(cat /mnt/diag/GLUDIAG.ID)" = "$marker" ]; then
+    if [ -f "$check_dir/GLUDIAG.ID" ] && [ "$(cat "$check_dir/GLUDIAG.ID")" = "$marker" ]; then
         count=$((count + 1))
         found=$dev
     fi
-    umount /mnt/diag || { echo "Cannot unmount $dev." >&2; exit 1; }
-    mounted=0
+    if [ "$mounted" -eq 1 ]; then
+        umount /mnt/diag || { echo "Cannot unmount $dev." >&2; exit 1; }
+        mounted=0
+    fi
 done
 
 [ "$count" -eq 1 ] || {
     echo "Expected exactly one marked diagnostic partition, found $count; no write performed." >&2
+    [ "$count" -ne 0 ] || [ "$mode" != mount ] || exit 2
     exit 1
 }
 
-echo "Testing marked USB partition $found; other partitions will not be written."
-mount -t vfat -o rw "$found" /mnt/diag
-mounted=1
-[ -f /mnt/diag/GLUDIAG.ID ] && [ "$(cat /mnt/diag/GLUDIAG.ID)" = "$marker" ] || {
+if ! grep -q "^$found /u-disk vfat rw[, ]" /proc/mounts; then
+    if grep -q ' /u-disk ' /proc/mounts; then
+        echo "/u-disk is already occupied; refusing to mount." >&2
+        exit 1
+    fi
+    mount -t vfat -o rw "$found" /u-disk || {
+        echo "Cannot mount $found on /u-disk." >&2
+        exit 1
+    }
+fi
+[ -f /u-disk/GLUDIAG.ID ] && [ "$(cat /u-disk/GLUDIAG.ID)" = "$marker" ] || {
     echo "Diagnostic marker changed; stopping." >&2
     exit 1
 }
+if [ "$mode" = mount ]; then
+    echo "Diagnostic USB mounted: $found on /u-disk."
+    exit 0
+fi
+if [ "$mode" = save ]; then
+    if ! cat "$report" >> /u-disk/diag.log; then
+        echo "Failed to append diagnostic report to $found:/diag.log." >&2
+        exit 1
+    fi
+    sync || { echo "Failed to sync diagnostic log." >&2; exit 1; }
+    echo "Diagnostic report appended to /u-disk/diag.log ($found)."
+    exit 0
+fi
+
+echo "Testing marked USB partition $found; other partitions will not be written."
 dd if=/dev/urandom of=/tmp/glu-reference.bin bs=1024 count=1024
-testfile=$(mktemp /mnt/diag/GLUXXXXXX)
+testfile=$(mktemp /u-disk/GLUXXXXXX)
 testname=${testfile##*/}
 dd if=/tmp/glu-reference.bin of="$testfile" bs=4096 conv=fsync
 sync
-umount /mnt/diag
-mounted=0
+mount -o remount,ro /u-disk || { echo "Cannot remount /u-disk read-only." >&2; exit 1; }
+restore_rw=1
 echo 3 > /proc/sys/vm/drop_caches
-mount -t vfat -o ro "$found" /mnt/diag
-mounted=1
-if cmp /tmp/glu-reference.bin "/mnt/diag/$testname"; then
-    echo "PASS: 1 MiB written, synced, unmounted and read back identically."
+if cmp /tmp/glu-reference.bin "/u-disk/$testname"; then
+    echo "PASS: 1 MiB written, synced and read back after a read-only remount."
 else
     echo "FAIL: read-back differs from the original." >&2
     exit 1
 fi
-umount /mnt/diag
-mounted=0
+mount -o remount,rw /u-disk || { echo "Cannot restore writable /u-disk." >&2; exit 1; }
+restore_rw=0
 echo "Test file $testname remains on the diagnostic partition."
 echo "Check dmesg for USB resets or I/O errors; a passing comparison does not prove long-term reliability."

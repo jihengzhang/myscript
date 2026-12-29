@@ -4,10 +4,28 @@ export PATH=/bin
 mount -t proc proc /proc || exec /bin/sh
 mount -t sysfs sysfs /sys || exec /bin/sh
 mount -t devtmpfs devtmpfs /dev || exec /bin/sh
-mkdir -p /tmp /run /mnt/diag
+mkdir -p /tmp /run /mnt/diag /u-disk
 echo
-echo "GLU diagnostic environment. No disks are automatically mounted."
-echo "Commands: diag-usb, diag-net [--info|interface], dmesg, ls, cat, ip"
+echo "GLU diagnostic environment. Waiting for the marked diagnostic USB..."
+attempt=0
+while :; do
+    if diag-usb --mount; then
+        break
+    else
+        status=$?
+    fi
+    attempt=$((attempt + 1))
+    if [ "$status" -eq 2 ] && [ "$attempt" -lt 15 ]; then
+        sleep 1
+    else
+        echo "WARNING: /u-disk was not mounted; run 'diag-usb --mount' to retry." >&2
+        break
+    fi
+done
+echo "Commands: diag help, diag all, diag usb/net/mem/disk/audio/sensor/vga"
+if [ -x /bin/lsusb ]; then
+    echo "Hardware tools: lsusb, lspci, lsblk, ethtool"
+fi
 echo "diag-usb writes ONLY to the marked diagnostic USB test partition."
 echo "Do not connect duplicate copies of this diagnostic image."
 echo

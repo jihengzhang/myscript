@@ -1,0 +1,296 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage: diag help | all | usb | net | mem | disk | audio | sensor | vga [...]
+       diag usb --test       Write/read 1 MiB on the marked diagnostic USB
+       diag net --dhcp [interface]  Bring up interface and request DHCP
+
+Inventory results are appended to diag.log on the marked diagnostic USB.
+Categories and all are inventory, not hardware stress tests.
+USB --test writes to the diagnostic partition; DHCP changes network settings.
+Interactive inventory uses pages: Space for next page, Enter for a line, q to quit.
+EOF
+}
+
+attributes() {
+    attr_dir=$1
+    shift
+    for attr do
+        if [ -r "$attr_dir/$attr" ]; then
+            if value=$(cat "$attr_dir/$attr" 2>&1); then
+                printf '  %s: %s\n' "$attr" "$value"
+            else
+                printf '  %s: unavailable (%s)\n' "$attr" "$value"
+            fi
+        fi
+    done
+}
+
+driver_info() {
+    driver_device=$1
+    if [ -L "$driver_device/driver" ]; then
+        printf '  driver: %s\n' "$(readlink -f "$driver_device/driver")"
+        if [ -L "$driver_device/driver/module" ]; then
+            module=$(readlink -f "$driver_device/driver/module")
+            printf '  module: %s\n' "$module"
+            attributes "$module" version srcversion
+        else
+            echo '  module: not exposed (possibly built in)'
+        fi
+    else
+        echo '  driver: none bound'
+    fi
+}
+
+pci_devices() {
+    prefix=$1
+    found=0
+    for pci in /sys/bus/pci/devices/*; do
+        [ -r "$pci/class" ] || continue
+        class=$(cat "$pci/class")
+        case "$class" in "$prefix"*) ;; *) continue ;; esac
+        found=1
+        printf '\nPCI %s:\n' "${pci##*/}"
+        attributes "$pci" class vendor device subsystem_vendor subsystem_device \
+            revision irq modalias current_link_speed current_link_width
+        driver_info "$pci"
+    done
+    [ "$found" -eq 1 ] || echo 'No matching PCI device exposed by sysfs.'
+}
+
+usb_info() {
+    echo '=== USB controllers ==='
+    pci_devices 0x0c03
+    echo
+    echo '=== USB devices ==='
+    found=0
+    for usb in /sys/bus/usb/devices/*; do
+        [ -r "$usb/idVendor" ] || continue
+        found=1
+        printf '\nUSB %s:\n' "${usb##*/}"
+        attributes "$usb" idVendor idProduct bcdDevice manufacturer product serial \
+            speed busnum devnum bDeviceClass
+        for interface in "$usb":*; do
+            [ -d "$interface" ] || continue
+            printf '  Interface %s:\n' "${interface##*/}"
+            attributes "$interface" bInterfaceClass bInterfaceSubClass bInterfaceProtocol
+            driver_info "$interface"
+        done
+    done
+    [ "$found" -eq 1 ] || echo 'No USB devices exposed by sysfs.'
+}
+
+mem_info() {
+    echo '=== System and memory ==='
+    uname -a
+    if [ -r /proc/meminfo ]; then cat /proc/meminfo; else echo '/proc/meminfo unavailable.'; fi
+    echo '=== Hardware identity (if exposed) ==='
+    attributes /sys/class/dmi/id sys_vendor product_name product_version \
+        board_vendor board_name bios_vendor bios_version
+    echo 'DIMM model and health require firmware/kernel support or additional tools.'
+    echo 'Inventory only: no memory test was performed.'
+}
+
+disk_info() {
+    echo '=== Storage controllers ==='
+    pci_devices 0x01
+    echo
+    echo '=== Block devices ==='
+    found=0
+    for disk in /sys/class/block/*; do
+        [ -d "$disk" ] || continue
+        [ ! -f "$disk/partition" ] || continue
+        case "${disk##*/}" in loop*|ram*|zram*) continue ;; esac
+        found=1
+        printf '\nDisk %s (size in 512-byte sectors):\n' "${disk##*/}"
+        attributes "$disk" size removable ro
+        if [ -e "$disk/device" ]; then
+            printf '  device path: %s\n' "$(readlink -f "$disk/device")"
+            attributes "$disk/device" vendor model rev serial
+            driver_info "$disk/device"
+        else
+            echo '  physical device information unavailable (possibly virtual).'
+        fi
+        for part in "$disk"/*; do
+            [ -f "$part/partition" ] || continue
+            printf '  Partition %s:\n' "${part##*/}"
+            attributes "$part" start size
+        done
+    done
+    [ "$found" -eq 1 ] || echo 'No block devices exposed by sysfs.'
+    echo 'Inventory only: no disk health or read/write test was performed.'
+}
+
+audio_info() {
+    echo '=== PCI audio controllers ==='
+    pci_devices 0x0403
+    pci_devices 0x0401
+    echo '=== Sound cards ==='
+    if [ -r /proc/asound/cards ]; then cat /proc/asound/cards; else echo 'ALSA card information unavailable.'; fi
+    for card in /sys/class/sound/card[0-9]*; do
+        [ -d "$card" ] || continue
+        printf '\nSound card %s:\n' "${card##*/}"
+        [ ! -e "$card/device" ] || driver_info "$card/device"
+        attributes "$card" id
+    done
+    echo 'Inventory only: audio playback and capture were not tested.'
+}
+
+sensor_info() {
+    echo '=== Hardware monitors ==='
+    found=0
+    for sensor in /sys/class/hwmon/hwmon*; do
+        [ -d "$sensor" ] || continue
+        found=1
+        printf '\nMonitor %s:\n' "${sensor##*/}"
+        attributes "$sensor" name
+        [ ! -e "$sensor/device" ] || driver_info "$sensor/device"
+        for reading in "$sensor"/temp*_input "$sensor"/fan*_input "$sensor"/in*_input; do
+            [ -r "$reading" ] || continue
+            base=${reading%_input}
+            attributes "$sensor" "${base##*/}_label" "${reading##*/}"
+        done
+    done
+    [ "$found" -eq 1 ] || echo 'No hardware monitors exposed by sysfs.'
+    echo '=== Thermal zones (temperatures typically millidegrees C) ==='
+    found=0
+    for zone in /sys/class/thermal/thermal_zone*; do
+        [ -d "$zone" ] || continue
+        found=1
+        printf '\n%s:\n' "${zone##*/}"
+        attributes "$zone" type temp mode
+    done
+    [ "$found" -eq 1 ] || echo 'No thermal zones exposed by sysfs.'
+    echo 'No readings does not prove that physical sensors are absent.'
+}
+
+vga_info() {
+    echo '=== PCI display controllers ==='
+    pci_devices 0x03
+    echo
+    echo '=== Framebuffer devices ==='
+    if [ -r /proc/fb ]; then
+        cat /proc/fb
+    else
+        echo '/proc/fb unavailable.'
+    fi
+    found=0
+    for fb in /sys/class/graphics/fb[0-9]*; do
+        [ -d "$fb" ] || continue
+        found=1
+        printf '\nFramebuffer %s:\n' "${fb##*/}"
+        attributes "$fb" name bits_per_pixel virtual_size stride modes state
+        if [ -e "$fb/device" ]; then
+            printf '  device path: %s\n' "$(readlink -f "$fb/device")"
+            driver_info "$fb/device"
+        else
+            echo '  device link unavailable (possibly firmware framebuffer).'
+        fi
+    done
+    [ "$found" -eq 1 ] || echo 'No framebuffer devices exposed by sysfs.'
+    echo
+    echo '=== DRM display connectors ==='
+    found=0
+    for connector in /sys/class/drm/card*-*; do
+        [ -d "$connector" ] || continue
+        found=1
+        printf '\nConnector %s:\n' "${connector##*/}"
+        attributes "$connector" status enabled dpms modes
+        if [ -r "$connector/edid" ]; then
+            if command -v hexdump >/dev/null 2>&1; then
+                echo '  EDID (hex, if provided):'
+                hexdump -C "$connector/edid" || echo '  Unable to read EDID.'
+            else
+                echo '  EDID present; hexdump is unavailable.'
+            fi
+        fi
+    done
+    [ "$found" -eq 1 ] || echo 'No DRM connectors exposed by sysfs.'
+    echo
+    echo '=== Display-related kernel messages ==='
+    if display_log=$(dmesg 2>&1); then
+        printf '%s\n' "$display_log" | grep -iE \
+            'framebuffer|fbcon|efi vga|drm|i915|radeon|amdgpu|nouveau|vga|edid' \
+            || echo 'No matching display-related messages.'
+    else
+        printf 'Cannot read kernel messages: %s\n' "$display_log" >&2
+    fi
+    echo 'Inventory only: monitor image quality and touch were not tested.'
+}
+
+run_categories() {
+    for category do
+        case "$category" in
+            usb) usb_info || return $? ;;
+            net) diag-net --info || return $? ;;
+            mem) mem_info || return $? ;;
+            disk) disk_info || return $? ;;
+            audio) audio_info || return $? ;;
+            sensor) sensor_info || return $? ;;
+            vga) vga_info || return $? ;;
+            all)
+                usb_info && diag-net --info && mem_info && disk_info \
+                    && audio_info && sensor_info && vga_info || return $?
+                ;;
+        esac
+    done
+}
+
+[ "$#" -gt 0 ] || { usage; exit 1; }
+case "$1" in
+    help|--help|-h) [ "$#" -eq 1 ] || { usage >&2; exit 1; }; usage; exit 0 ;;
+    usb) if [ "${2:-}" = --test ]; then
+        [ "$#" -eq 2 ] || { usage >&2; exit 1; }
+        action=usb-test
+    fi ;;
+    net) if [ "${2:-}" = --dhcp ]; then
+        [ "$#" -le 3 ] || { usage >&2; exit 1; }
+        action=dhcp
+    fi ;;
+esac
+
+if [ -z "${action:-}" ]; then
+    for category do
+        case "$category" in usb|net|mem|disk|audio|sensor|vga|all) ;; *) usage >&2; exit 1 ;; esac
+    done
+fi
+
+report=$(mktemp /tmp/diag.XXXXXX) || { echo 'Cannot create diagnostic report.' >&2; exit 1; }
+trap 'rm -f "$report"' EXIT
+trap 'exit 1' HUP INT TERM
+{
+    printf '\n=== Diagnostic report ===\nUTC: '
+    date -u
+    printf 'Command: diag'
+    for argument do printf ' %s' "$argument"; done
+    printf '\n\n'
+} > "$report"
+
+case "${action:-inventory}" in
+    usb-test)
+        if diag-usb >> "$report" 2>&1; then result=0; else result=$?; fi ;;
+    dhcp)
+        shift 2
+        if diag-net "$@" >> "$report" 2>&1; then result=0; else result=$?; fi ;;
+    inventory)
+        if run_categories "$@" >> "$report" 2>&1; then result=0; else result=$?; fi ;;
+esac
+printf '\nDiagnostic exit status: %s\n' "$result" >> "$report"
+
+if diag-usb --save-log "$report"; then
+    log_result=0
+else
+    log_result=$?
+    echo 'ERROR: diagnostic report was not fully saved to the marked USB partition; it may be incomplete.' >&2
+fi
+
+if [ -t 0 ] && [ -t 1 ]; then
+    echo 'Space: next page; Enter: next line; q: quit.'
+    more "$report" || { echo 'Unable to display diagnostic report.' >&2; exit 1; }
+else
+    cat "$report"
+fi
+[ "$log_result" -eq 0 ] || exit "$log_result"
+exit "$result"

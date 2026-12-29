@@ -34,6 +34,38 @@ def partition_entry(start, length, kind):
     return struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", kind, b"\xfe\xff\xff", start, length)
 
 
+def add_wr6_tools(root, stage):
+    files = {
+        "usr/bin/lsusb": "bin/lsusb",
+        "usr/bin/lsblk": "bin/lsblk",
+        "usr/sbin/lspci": "bin/lspci",
+        "usr/sbin/ethtool": "bin/ethtool",
+        "usr/lib/libpci.so.3": "lib/libpci.so.3",
+    }
+    for name in (
+        "ld-linux.so.2", "libc.so.6", "libusb-1.0.so.0", "libz.so.1",
+        "libresolv.so.2", "libkmod.so.2", "libm.so.6", "libblkid.so.1",
+        "libmount.so.1", "libuuid.so.1", "librt.so.1", "libpthread.so.0",
+    ):
+        files[f"lib/{name}"] = f"lib/{name}"
+
+    for source, destination in files.items():
+        src = root / source
+        with src.open("rb") as stream:
+            header = stream.read(20)
+        if (len(header) != 20 or header[:6] != b"\x7fELF\x01\x01"
+                or struct.unpack_from("<H", header, 18)[0] != 3):
+            raise RuntimeError(f"Expected a 32-bit x86 ELF file: {src}")
+        dst = stage / destination
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        dst.chmod(0o755)
+    for name in ("usb.ids.gz", "pci.ids.gz"):
+        dst = stage / "usr/share" / name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / "usr/share" / name, dst)
+
+
 def update_fat_free_count(path):
     # pyfatfs updates the FAT but does not refresh the FAT32 FSInfo counters.
     with path.open("r+b") as disk:
@@ -80,6 +112,8 @@ def main():
         help="uncompressed diagnostic disk image to reuse its kernel (read only)",
     )
     parser.add_argument("--busybox", type=Path, required=True, help="static 32-bit BusyBox")
+    parser.add_argument("--wr6-rootfs", type=Path,
+                        help="extracted matching 32-bit WR6 rootfs, for hardware utilities")
     parser.add_argument("--output", type=Path, required=True, help="new image file, never a device")
     parser.add_argument("--grub-build", type=Path, default=ROOT / ".build/grub-2.12/build")
     args = parser.parse_args()
@@ -130,11 +164,13 @@ def main():
         (stage / "bin/busybox").chmod(0o755)
         (stage / "bin/sh").symlink_to("busybox")
         for name, destination in (
-            ("init", "init"), ("diag-usb", "bin/diag-usb"),
+            ("init", "init"), ("diag", "bin/diag"), ("diag-usb", "bin/diag-usb"),
             ("diag-net", "bin/diag-net"), ("udhcpc.script", "etc/udhcpc.script"),
         ):
             shutil.copyfile(HERE / name, stage / destination)
             (stage / destination).chmod(0o755)
+        if args.wr6_rootfs:
+            add_wr6_tools(args.wr6_rootfs.resolve(strict=True), stage)
         (stage / "etc/diag-id").write_text(marker + "\n")
         archive = work / "initramfs.cpio"
         with archive.open("wb") as stream:
