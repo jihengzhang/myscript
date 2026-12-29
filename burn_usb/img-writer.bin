@@ -1,0 +1,2406 @@
+#!/usr/bin/env bash
+# IMG 烧录工具（单文件版，由 pack.sh 生成）。版权所有 © 2026 GE Healthcare
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+[[ $# -eq 0 ]] || { echo '此工具不接受命令行参数。' >&2; exit 1; }
+missing=()
+for command in wish pkexec lsblk blkid sfdisk wipefs; do
+  command -v "$command" >/dev/null 2>&1 || missing+=("$command")
+done
+if (( ${#missing[@]} )); then
+  echo "缺少程序：${missing[*]}" >&2
+  echo 'Ubuntu/Debian：sudo apt install tk fdisk util-linux（pkexec 在 policykit-1 或 pkexec 包）' >&2
+  echo 'Fedora/RHEL：sudo dnf install tk polkit util-linux' >&2
+  exit 1
+fi
+lsblk -dno MOUNTPOINTS >/dev/null 2>&1 || {
+  echo '此系统的 util-linux 版本过旧（需要 2.37 或更新）。' >&2; exit 1;
+}
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/img-writer.XXXXXX") || exit 1
+trap 'rm -rf -- "$work"' EXIT
+cat > "$work/gui.tcl" <<'__IMG_WRITER_EOF__'
+# IMG 烧录工具界面；设备检查和写盘由同目录的 img-writer.sh 完成。
+package require Tk
+
+encoding system utf-8
+# 选文件时并不写盘（读取前另有确认），把文件框的“Save”改为“Select”，避免误以为会覆盖。
+namespace eval ::tk { ::msgcat::mcset [::msgcat::mclocale] "&Save" "&Select" }
+set backend [file join [file dirname [file normalize [info script]]] img-writer.sh]
+
+set mode disk
+set imagePath ""
+set disks {}
+set parts {}
+set partTarget ""
+set gap {}
+set selectNew ""
+set imageKind ""
+set imageParts {}
+set imageSize 0
+set imagePart ""
+set startup 1
+set configHome [file join [file normalize ~] .config]
+if {[info exists env(XDG_CONFIG_HOME)] && $env(XDG_CONFIG_HOME) ne ""} { set configHome $env(XDG_CONFIG_HOME) }
+set lastImageFile [file join $configHome img-writer last-image]
+set lastSaveFile [file join $configHome img-writer last-save-dir]
+set busy 0
+set lastNotes ""
+set statusText "就绪"
+set percent 0
+
+wm title . "IMG 烧录工具"
+wm resizable . 0 0
+ttk::style theme use clam
+
+# 下拉按钮（文件框的目录、类型）改为松开鼠标后才弹出。Tk 默认按下即弹出，菜单盖在按钮上，
+# 同一次松开常会直接选中当前项，菜单随即关闭。
+if {[tk windowingsystem] eq "x11"} {
+    bind TMenubutton <Button-1> { %W instate !disabled {%W state pressed} }
+    bind TMenubutton <B1-Leave> {}
+    bind TMenubutton <ButtonRelease-1> {
+        %W state !pressed
+        if {[winfo containing %X %Y] eq "%W"} { ttk::menubutton::Popdown %W }
+    }
+}
+
+ttk::frame .f -padding 14
+grid .f -sticky nsew
+
+ttk::button .f.about -text "关于" -command showAbout
+ttk::label .f.deviceLabel -text "设备（U 盘）"
+ttk::combobox .f.device -state readonly -width 62
+ttk::button .f.refresh -text "刷新" -command refresh
+ttk::label .f.info -foreground #555 -wraplength 600 -justify left
+canvas .f.map -width 620 -height 92 -highlightthickness 0 -background white
+ttk::frame .f.details
+ttk::frame .f.volume
+ttk::button .f.volume.mount -text "▶ 挂载" -command {volumeAction mount}
+ttk::button .f.volume.unmount -text "■ 卸载" -command {volumeAction unmount}
+ttk::button .f.volume.create -text "✚ 新建分区…" -command createPartitions
+ttk::button .f.volume.delete -text "✖ 删除分区" -command deletePartitions
+pack .f.volume.mount .f.volume.unmount .f.volume.create .f.volume.delete -side top -fill x -pady {0 6}
+
+ttk::label .f.imageLabel -text "镜像文件（.img）：烧录的来源，或读取的保存位置"
+ttk::entry .f.image -state readonly -textvariable imagePath -width 64
+ttk::button .f.choose -text "选择…" -command chooseImage
+ttk::label .f.imageInfo -foreground #555 -wraplength 600 -justify left
+canvas .f.imageMap -width 620 -height 72 -highlightthickness 0 -background white
+ttk::frame .f.imageDetails
+
+ttk::label .f.modeLabel -text "读写范围"
+ttk::frame .f.mode
+ttk::radiobutton .f.mode.disk -text "整盘（启动盘用这个）" -variable mode -value disk -command showSelection
+ttk::radiobutton .f.mode.partition -text "分区（分区图中点选，Ctrl+单击多选）" -variable mode -value partition -command showSelection
+pack .f.mode.disk .f.mode.partition -side left -padx {0 16}
+set trim 1
+ttk::checkbutton .f.trim -text "读取整盘时去掉末尾空闲空间（只读到最后一个分区）" -variable trim
+
+ttk::separator .f.separator
+ttk::label .f.status -textvariable statusText
+ttk::progressbar .f.progress -maximum 100 -variable percent
+text .f.log -height 5 -width 76 -wrap word -state disabled -relief solid -borderwidth 1
+
+ttk::frame .f.buttons
+ttk::button .f.buttons.read -text "读取" -command startRead
+ttk::button .f.buttons.start -text "烧录" -command start
+ttk::button .f.buttons.close -text "关闭" -command closeWindow
+pack .f.buttons.close .f.buttons.start .f.buttons.read -side right -padx {8 0}
+
+grid .f.deviceLabel -row 0 -column 0 -sticky w
+grid .f.about -row 0 -column 1 -sticky ew -padx {8 0} -pady {0 6}
+grid .f.device -row 1 -column 0 -sticky ew
+grid .f.refresh -row 1 -column 1 -sticky ew -padx {8 0}
+grid .f.info -row 2 -column 0 -columnspan 2 -sticky w -pady {4 6}
+grid .f.map -row 3 -column 0 -columnspan 2 -sticky ew
+grid .f.details -row 4 -column 0 -sticky w -pady {6 10}
+grid .f.volume -row 4 -column 1 -sticky new -padx {8 0} -pady {6 0}
+grid .f.imageLabel -row 5 -column 0 -columnspan 2 -sticky w
+grid .f.image -row 6 -column 0 -sticky ew
+grid .f.choose -row 6 -column 1 -sticky ew -padx {8 0}
+grid .f.imageInfo -row 7 -column 0 -columnspan 2 -sticky w -pady {6 4}
+grid .f.imageMap -row 8 -column 0 -columnspan 2 -sticky ew
+grid .f.imageDetails -row 9 -column 0 -columnspan 2 -sticky w -pady {6 0}
+grid remove .f.imageInfo .f.imageMap .f.imageDetails
+grid .f.modeLabel -row 10 -column 0 -columnspan 2 -sticky w -pady {10 0}
+grid .f.mode -row 11 -column 0 -columnspan 2 -sticky w
+grid .f.trim -row 12 -column 0 -columnspan 2 -sticky w -pady {4 0}
+grid .f.separator -row 13 -column 0 -columnspan 2 -sticky ew -pady 12
+grid .f.status -row 14 -column 0 -columnspan 2 -sticky w
+grid .f.progress -row 15 -column 0 -columnspan 2 -sticky ew -pady {4 8}
+grid .f.log -row 16 -column 0 -columnspan 2 -sticky ew
+grid .f.buttons -row 17 -column 0 -columnspan 2 -sticky e -pady {12 0}
+
+# 镜像分区信息：三行两列。
+for {set cell 0} {$cell < 6} {incr cell} {
+    ttk::label .f.imageDetails.name$cell -foreground #777 -width 8 -anchor e
+    entry .f.imageDetails.value$cell -width 30 -relief flat -borderwidth 0 -highlightthickness 0 \
+        -readonlybackground [ttk::style lookup TFrame -background] -state readonly
+    set column [expr {$cell % 2 * 2}]
+    grid .f.imageDetails.name$cell -row [expr {$cell / 2}] -column $column -sticky e -padx {0 10}
+    grid .f.imageDetails.value$cell -row [expr {$cell / 2}] -column [expr {$column + 1}] -sticky w
+}
+
+# 固定六行“名称：值”，值用只读输入框，便于复制 UUID 等内容。
+for {set row 0} {$row < 6} {incr row} {
+    ttk::label .f.details.name$row -foreground #777 -width 10 -anchor e
+    entry .f.details.value$row -width 56 -relief flat -borderwidth 0 -highlightthickness 0 \
+        -readonlybackground [ttk::style lookup TFrame -background] -state readonly
+    grid .f.details.name$row -row $row -column 0 -sticky e -padx {0 10}
+    grid .f.details.value$row -row $row -column 1 -sticky w
+}
+
+proc logLine {line} {
+    .f.log configure -state normal
+    .f.log insert end "$line\n"
+    .f.log see end
+    .f.log configure -state disabled
+}
+
+proc humanSize {bytes} {
+    if {$bytes >= 1000000000} { return [format "%.1f GB" [expr {$bytes / 1e9}]] }
+    return [format "%.1f MB" [expr {$bytes / 1e6}]]
+}
+
+proc selectedDisk {} {
+    set index [.f.device current]
+    if {$index < 0} { return {} }
+    return [lindex $::disks $index]
+}
+
+proc diskPartitions {disk} {
+    set result {}
+    foreach item $::parts {
+        if {$disk ne {} && [dict get $item disk] eq [dict get $disk target]} { lappend result $item }
+    }
+    return [lsort -command compareStart $result]
+}
+
+proc compareStart {a b} {
+    set x [dict get $a startSector]
+    set y [dict get $b startSector]
+    return [expr {$x < $y ? -1 : ($x > $y ? 1 : 0)}]
+}
+
+# 当前读写目标：整盘模式为所选磁盘，分区模式为图中唯一点选的分区（多选时为空）。
+proc selectedTarget {} {
+    if {$::mode eq "disk"} { return [selectedDisk] }
+    set items [selectedPartitions]
+    if {[llength $items] == 1} { return [lindex $items 0] }
+    return {}
+}
+
+proc selectedPartitions {} {
+    set result {}
+    foreach item [diskPartitions [selectedDisk]] {
+        if {[dict get $item target] in $::partTarget} { lappend result $item }
+    }
+    return $result
+}
+
+# 单击只选这一个；按住 Ctrl 单击增减多选（从整盘模式点过来时只增加）。
+proc choose {name value multi} {
+    upvar #0 $name list
+    set index [lsearch -exact $list $value]
+    if {!$multi} {
+        set list [list $value]
+    } elseif {$index < 0} {
+        lappend list $value
+    } elseif {$::mode eq "partition"} {
+        set list [lreplace $list $index $index]
+    }
+    set ::mode partition
+    showSelection
+}
+
+proc selectPartition {target {multi 0}} {
+    if {$::busy} return
+    set ::gap {}
+    choose partTarget $target $multi
+}
+
+proc selectGap {from to} {
+    if {$::busy} return
+    set disk [selectedDisk]
+    set ::gap [list [dict get $disk target] [dict get $disk serial] $from $to]
+    set ::partTarget {}
+    set ::mode partition
+    showSelection
+}
+
+# 按起始位置排列的分区和空闲区域：{起始字节 结束字节 分区}，空闲区域的分区为空。
+proc diskSegments {disk} {
+    set total [dict get $disk targetSize]
+    set segments {}
+    set end 0
+    foreach item [diskPartitions $disk] {
+        set begin [expr {[dict get $item startSector] * 512}]
+        if {$begin - $end > 4194304} { lappend segments [list $end $begin {}] }
+        set end [expr {$begin + [dict get $item targetSize]}]
+        lappend segments [list $begin $end $item]
+    }
+    if {[llength $segments] == 0} {
+        lappend segments [list 0 $total [expr {[dict get $disk fstype] ne "" ? $disk : {}}]]
+    } elseif {$total - $end > 4194304} {
+        lappend segments [list $end $total {}]
+    }
+    return $segments
+}
+
+# 当前点选且仍然存在的空闲区域 {起始字节 结束字节}。
+proc selectedGap {} {
+    set disk [selectedDisk]
+    if {$::mode ne "partition" || $disk eq {} || [llength $::partTarget]} { return {} }
+    lassign $::gap target serial from to
+    if {$target ne [dict get $disk target] || $serial ne [dict get $disk serial]} { return {} }
+    foreach segment [diskSegments $disk] {
+        lassign $segment begin end item
+        if {$item eq {} && $begin == $from && $end == $to} { return [list $from $to] }
+    }
+    return {}
+}
+
+proc partitionNumber {target} {
+    regexp {(\d+)$} $target -> number
+    return $number
+}
+
+proc targetNumbers {items} {
+    set result {}
+    foreach item $items { lappend result [partitionNumber [dict get $item target]] }
+    return [lsort -integer $result]
+}
+
+# 多个分区按分区号对应；只选一个来源和一个目标时可任意指定。
+# 返回 {来源分区 目标分区} 列表，不能配对时抛出说明。
+proc writePairs {sources targets} {
+    if {![llength $sources]} { error "请先在镜像分区图中点选要写入的分区。" }
+    if {![llength $targets]} { error "请先在设备分区图中点选目标分区。" }
+    if {[llength $sources] == 1 && [llength $targets] == 1} {
+        return [list [list [lindex $sources 0] [lindex $targets 0]]]
+    }
+    set numbers {}
+    foreach part $sources { lappend numbers [dict get $part number] }
+    set numbers [lsort -integer $numbers]
+    set wanted [targetNumbers $targets]
+    if {$numbers ne $wanted} {
+        error "多个分区按分区号对应，两边须选中相同的分区号。\n镜像选了分区 [join $numbers 、]，U 盘选了分区 [join $wanted 、]。"
+    }
+    set pairs {}
+    foreach part $sources {
+        foreach item $targets {
+            if {[partitionNumber [dict get $item target]] == [dict get $part number]} {
+                lappend pairs [list $part $item]
+            }
+        }
+    }
+    return $pairs
+}
+
+# 按容量比例画分区和空闲空间；每块保留最小宽度，避免小分区看不见。
+proc drawMap {} {
+    set map .f.map
+    $map delete all
+    set disk [selectedDisk]
+    if {$disk eq {}} return
+    set segments [diskSegments $disk]
+    set gap [selectedGap]
+    set width [winfo width $map]
+    if {$width <= 1} { set width [$map cget -width] }
+    set sizes {}
+    foreach segment $segments { lappend sizes [expr {[lindex $segment 1] - [lindex $segment 0]}] }
+    set edges [segmentEdges $width $sizes]
+    set index 0
+    foreach segment $segments size $sizes {
+        lassign $segment from to item
+        lassign [lrange $edges $index $index+1] x next
+        set fill #f2f2f2
+        set color #555555
+        set lines [list "空闲空间" [humanSize $size]]
+        if {$item eq {} && $gap eq [list $from $to]} {
+            set fill #e95420
+            set color white
+        }
+        if {$item ne {}} {
+            set fill white
+            set color black
+            set name [dict get $item label]
+            set type [expr {[dict get $item fstype] ne "" ? [dict get $item fstype] : "未知"}]
+            set title [expr {[dict get $item target] eq [dict get $disk target] ?
+                "整盘文件系统" : "分区 [partitionNumber [dict get $item target]]"}]
+            set lines [list $title "[humanSize $size] $type"]
+            if {$name ne ""} { set lines [linsert $lines 0 $name] }
+            if {[dict get $item mounts] ne ""} { lappend lines "▶ 已挂载" }
+            if {$::mode eq "partition" && [dict get $item target] in $::partTarget} {
+                set fill #e95420
+                set color white
+            }
+        }
+        if {$::mode eq "disk"} { set fill #fbe3d9 }
+        set tag segment$index
+        $map create rectangle $x 1 $next 90 -fill $fill -outline #999999 -tags $tag
+        $map create text [expr {($x + $next) / 2}] 45 -text [join $lines "\n"] -fill $color \
+            -width [expr {$next - $x - 4}] -justify center -font TkSmallCaptionFont -tags $tag
+        if {$item eq {}} {
+            $map bind $tag <Button-1> [list selectGap $from $to]
+        } elseif {[dict get $item target] ne [dict get $disk target]} {
+            $map bind $tag <Button-1> [list selectPartition [dict get $item target]]
+            $map bind $tag <Control-Button-1> [list selectPartition [dict get $item target] 1]
+        }
+        incr index
+    }
+    if {$::mode eq "disk"} {
+        $map create rectangle 1 1 [expr {$width - 1}] 90 -outline #e95420 -width 3
+    }
+}
+
+proc showDetails {} {
+    set item [selectedTarget]
+    set rows {}
+    set many [expr {$::mode eq "partition" ? [selectedPartitions] : {}}]
+    set gap [selectedGap]
+    if {$gap ne {}} {
+        lassign $gap from to
+        set rows [list 已选 "空闲空间" 大小 "[humanSize [expr {$to - $from}]]（[expr {$to - $from}] 字节）"]
+    } elseif {[llength $many] > 1} {
+        set names {}
+        set total 0
+        set mounted {}
+        foreach part $many {
+            lappend names [dict get $part target]
+            incr total [dict get $part targetSize]
+            if {[dict get $part mounts] ne ""} { lappend mounted [dict get $part mounts] }
+        }
+        set rows [list 已选 "[llength $many] 个分区" 设备 [join $names 、] \
+            合计大小 "[humanSize $total]（$total 字节）" \
+            挂载 [expr {[llength $mounted] ? "已挂载于 [join $mounted {, }]" : "未挂载"}]]
+    } elseif {$item ne {}} {
+        set size [dict get $item targetSize]
+        set sizeText "[humanSize $size]（$size 字节）"
+        set mounts [dict get $item mounts]
+        set mountText [expr {$mounts ne "" ? "已挂载于 $mounts" : "未挂载"}]
+        set content [string trim "[dict get $item fstype] [dict get $item fsver]"]
+        if {$::mode eq "disk"} {
+            set table [dict get $item pttype]
+            if {$table eq "dos"} { set table "MBR (Master Boot Record)" }
+            if {$table eq "gpt"} { set table GPT }
+            if {$table eq ""} { set table "无分区表" }
+            if {$content ne ""} { set table "无分区表，整盘为 $content 文件系统" }
+            set rows [list 设备 [dict get $item target] 型号 [dict get $item model] \
+                序列号 [dict get $item serial] 大小 $sizeText 分区表 $table 挂载 $mountText]
+        } else {
+            if {$content eq ""} { set content "未识别" }
+            set type [dict get $item parttypename]
+            if {$type eq ""} { set type [dict get $item parttype] }
+            set rows [list 设备 [dict get $item target] 大小 $sizeText \
+                内容 "$content — $mountText" 卷标 [dict get $item label] \
+                UUID [dict get $item uuid_fs] 分区类型 $type]
+        }
+    }
+    for {set row 0} {$row < 6} {incr row} {
+        set name [lindex $rows [expr {$row * 2}]]
+        set value [lindex $rows [expr {$row * 2 + 1}]]
+        .f.details.name$row configure -text $name
+        .f.details.value$row configure -state normal
+        # 内容未变时不重写，保留用户正在复制的选区。
+        if {[.f.details.value$row get] ne $value} {
+            .f.details.value$row delete 0 end
+            .f.details.value$row insert 0 $value
+        }
+        .f.details.value$row configure -state readonly
+    }
+}
+
+proc showSelection {} {
+    set disk [selectedDisk]
+    set targets [expr {$::mode eq "partition" ? [selectedPartitions] : {}}]
+    if {$disk eq {}} {
+        set text [expr {[llength $::disks] ? "请在下拉框中选择设备。" : "未发现可用的 USB 设备，插入后会自动显示。"}]
+    } elseif {$::mode eq "disk"} {
+        set text "当前目标：[dict get $disk target]（整盘）"
+    } elseif {[selectedGap] ne {}} {
+        set text "已选空闲空间，可新建分区"
+    } elseif {![llength $targets]} {
+        set text [expr {[llength [diskPartitions $disk]] ? "请在下图中点选分区（Ctrl+单击多选）。" : "该盘没有可选分区，点选空闲空间可新建分区。"}]
+    } else {
+        set names {}
+        foreach item $targets { lappend names [dict get $item target] }
+        set text "当前目标：[join $names 、]（[llength $targets] 个分区）"
+    }
+    set sources [selectedImageParts]
+    if {$::mode eq "partition" && $::imageKind eq "table"} {
+        if {![llength $sources]} {
+            append text "；请在镜像分区图中点选来源分区。"
+        } else {
+            set numbers {}
+            set total 0
+            foreach part $sources {
+                lappend numbers [dict get $part number]
+                incr total [dict get $part size]
+            }
+            append text "；来源：镜像分区 [join $numbers 、]（[humanSize $total]）"
+            if {[llength $targets] && ![catch {writePairs $sources $targets} pairs]} {
+                foreach pair $pairs {
+                    lassign $pair part item
+                    if {[dict get $part size] > [dict get $item targetSize]} {
+                        append text "，大于目标，无法写入"
+                        break
+                    }
+                }
+            }
+        }
+    }
+    .f.info configure -text $text
+    drawMap
+    drawImageMap
+    showDetails
+    showImageDetails
+    updateVolumeButtons
+    updateStartButton
+}
+
+# 尚未创建的文件只能作为读取目标。
+proc updateStartButton {} {
+    .f.buttons.start state [expr {$::busy || $::imageKind eq "new" ? "disabled" : "!disabled"}]
+}
+
+proc selectedImageParts {} {
+    set result {}
+    foreach part [lsort -command compareImageStart $::imageParts] {
+        if {[dict get $part number] in $::imagePart} { lappend result $part }
+    }
+    return $result
+}
+
+proc selectImagePart {number {multi 0}} {
+    if {$::busy} return
+    choose imagePart $number $multi
+}
+
+proc showImageDetails {} {
+    set parts [expr {$::mode eq "partition" ? [selectedImageParts] : {}}]
+    if {![llength $parts]} {
+        grid remove .f.imageDetails
+        return
+    }
+    grid .f.imageDetails
+    set total 0
+    set numbers {}
+    foreach part $parts {
+        incr total [dict get $part size]
+        lappend numbers [dict get $part number]
+    }
+    set sizeText "[humanSize $total]（$total 字节）"
+    if {[llength $parts] > 1} {
+        set rows [list 已选 "镜像分区 [join $numbers 、]" 合计大小 $sizeText]
+    } else {
+        set part [lindex $parts 0]
+        set number [dict get $part number]
+        set content [string trim "[dict get $part fstype] [dict get $part fsver]"]
+        if {$content eq ""} { set content "未识别" }
+        set source "整个镜像（无分区表）"
+        if {$number != 0} { set source "分区 $number，起始于 [humanSize [dict get $part start]]" }
+        set type [dict get $part typename]
+        if {$type eq ""} { set type [dict get $part type] }
+        set rows [list 来源 $source 大小 $sizeText 内容 $content \
+            卷标 [dict get $part label] UUID [dict get $part uuid] 分区类型 $type]
+    }
+    for {set cell 0} {$cell < 6} {incr cell} {
+        set value [lindex $rows [expr {$cell * 2 + 1}]]
+        .f.imageDetails.name$cell configure -text [lindex $rows [expr {$cell * 2}]]
+        .f.imageDetails.value$cell configure -state normal
+        if {[.f.imageDetails.value$cell get] ne $value} {
+            .f.imageDetails.value$cell delete 0 end
+            .f.imageDetails.value$cell insert 0 $value
+        }
+        .f.imageDetails.value$cell configure -state readonly
+    }
+}
+
+# 分区模式操作选中分区；整盘模式操作全部分区（无分区表时为整盘文件系统）。
+proc volumeTargets {action} {
+    if {$::mode eq "partition"} {
+        set candidates [selectedPartitions]
+    } else {
+        set disk [selectedDisk]
+        if {$disk eq {}} { return {} }
+        set candidates [diskPartitions $disk]
+        if {![llength $candidates]} { set candidates [list $disk] }
+    }
+    set result {}
+    foreach volume $candidates {
+        set mounted [expr {[dict get $volume mounts] ne ""}]
+        set mountable [expr {[dict get $volume fstype] ni {"" swap crypto_LUKS LVM2_member linux_raid_member}}]
+        if {$action eq "mount" ? !$mounted && $mountable : $mounted} {
+            lappend result [dict get $volume target]
+        }
+    }
+    return $result
+}
+
+proc updateVolumeButtons {} {
+    foreach action {mount unmount} {
+        set enabled [expr {!$::busy && [llength [volumeTargets $action]] > 0}]
+        .f.volume.$action state [expr {$enabled ? "!disabled" : "disabled"}]
+    }
+    set disk [selectedDisk]
+    set create [expr {!$::busy && [selectedGap] ne {}}]
+    .f.volume.create state [expr {$create ? "!disabled" : "disabled"}]
+    set delete [expr {!$::busy && $::mode eq "partition" && [llength [deletable]]}]
+    .f.volume.delete state [expr {$delete ? "!disabled" : "disabled"}]
+}
+
+proc deletable {} {
+    set result {}
+    foreach item [selectedPartitions] {
+        if {[dict get $item target] ne [dict get $item disk]} { lappend result $item }
+    }
+    return $result
+}
+
+proc diskArguments {disk} {
+    set result [list [dict get $disk target]]
+    foreach key {serial path size sector seq} { lappend result [dict get $disk $key] }
+    return $result
+}
+
+# 修改分区表：与挂载共用结束处理。
+proc runTable {name arguments} {
+    set ::percent 0
+    set ::statusText "等待管理员授权…"
+    set command [list pkexec /bin/bash $::backend {*}$arguments]
+    if {[catch {open |[concat $command {2>@1}] r} channel]} {
+        setBusy 0
+        set ::statusText "${name}失败"
+        alert $channel
+        return
+    }
+    set ::volumeOutput {}
+    fconfigure $channel -blocking 0 -buffering line -encoding utf-8
+    fileevent $channel readable [list readVolume $channel $name]
+}
+
+proc deletePartitions {} {
+    set items [deletable]
+    if {$::busy || ![llength $items]} return
+    set disk [selectedDisk]
+    set lines {}
+    set groups {}
+    foreach item $items {
+        lappend lines "[dict get $item target]  [humanSize [dict get $item targetSize]]  [dict get $item fstype] [dict get $item label]"
+        foreach key {target targetSize start uuid} { lappend groups [dict get $item $key] }
+    }
+    set detail "[dict get $disk model]
+序列号：[dict get $disk serial]
+
+[join $lines \n]
+
+删除后这些分区中的数据将无法访问。该盘所有分区会先被卸载。"
+    if {[dict get $disk pttype] eq "dos" && [lindex [targetNumbers $items] end] > 4} {
+        append detail "\n注意：删除逻辑分区后，后面逻辑分区的编号会前移。"
+    }
+    setBusy 1
+    set answer [tk_messageBox -parent . -icon warning -type yesno -default no \
+        -title "确认删除" -message "删除 [llength $items] 个分区？此操作无法恢复。" -detail $detail]
+    if {$answer ne "yes"} { setBusy 0; return }
+    set ::partTarget ""
+    runTable "删除分区" [list --delete {*}[diskArguments $disk] {*}$groups]
+}
+
+# 新分区的类型：分区表类型相同时沿用镜像的，否则按内容选择。
+proc partitionType {part table imageTable} {
+    set type [dict get $part type]
+    if {$table eq $imageTable && $type ne ""} { return $type }
+    if {[string tolower $type] in {ef 0xef c12a7328-f81f-11d2-ba4b-00a0c93ec93b}} { return U }
+    switch -- [dict get $part fstype] {
+        vfat { return [expr {$table eq "gpt" ? "EBD0A0A2-B9E5-4433-87C0-68B6F72699C7" : "c"}] }
+        ntfs - exfat { return [expr {$table eq "gpt" ? "EBD0A0A2-B9E5-4433-87C0-68B6F72699C7" : "7"}] }
+        default { return L }
+    }
+}
+
+# 返回输入的大小（MiB），取消返回空。
+proc askSize {default minimum} {
+    set ::sizeValue $default
+    set ::sizeDone ""
+    toplevel .size
+    wm title .size "新建分区"
+    wm transient .size .
+    wm resizable .size 0 0
+    ttk::frame .size.f -padding 14
+    pack .size.f
+    set hint "分区大小（MiB，1 MiB = 1048576 字节）"
+    if {$minimum} { append hint "\n写入所选镜像分区至少需要 $minimum MiB。" }
+    ttk::label .size.f.hint -text $hint
+    ttk::entry .size.f.entry -textvariable ::sizeValue -width 16
+    ttk::button .size.f.ok -text "确定" -command {set ::sizeDone ok}
+    ttk::button .size.f.cancel -text "取消" -command {set ::sizeDone cancel}
+    grid .size.f.hint -columnspan 2 -sticky w
+    grid .size.f.entry -columnspan 2 -sticky w -pady 8
+    grid .size.f.ok .size.f.cancel -padx 4
+    wm protocol .size WM_DELETE_WINDOW {set ::sizeDone cancel}
+    bind .size <Return> {set ::sizeDone ok}
+    bind .size <Escape> {set ::sizeDone cancel}
+    tkwait visibility .size
+    grab .size
+    focus .size.f.entry
+    .size.f.entry selection range 0 end
+    vwait ::sizeDone
+    destroy .size
+    return [expr {$::sizeDone eq "ok" ? [string trim $::sizeValue] : ""}]
+}
+
+# 空闲区域内可用的大小（MiB，按 1 MiB 对齐，盘首尾各留 1 MiB）。
+proc gapSize {disk from to} {
+    set begin [expr {max(1, ($from + 1048575) / 1048576)}]
+    set end [expr {min($to, [dict get $disk targetSize] - 1048576) / 1048576}]
+    return [expr {max(0, $end - $begin)}]
+}
+
+# 在选中的空闲区域按所选镜像分区新建；没有选镜像分区时新建一个任意大小的分区。
+proc createPartitions {} {
+    set disk [selectedDisk]
+    set gap [selectedGap]
+    if {$::busy || $gap eq {}} return
+    set available [gapSize $disk {*}$gap]
+    set table [dict get $disk pttype]
+    set imageTable ""
+    set sources {}
+    if {$::imageKind in {table filesystem}} {
+        set sources [selectedImageParts]
+        if {$::imageKind eq "filesystem"} { set sources $::imageParts }
+    }
+    if {$::imageKind eq "table" && [llength $::imageParts]} {
+        set imageTable [expr {[string match *-* [dict get [lindex $::imageParts 0] type]] ? "gpt" : "dos"}]
+    }
+    if {$table eq ""} { set table [expr {$imageTable eq "" ? "dos" : $imageTable}] }
+
+    set used {}
+    foreach item [diskPartitions $disk] {
+        if {[dict get $item target] ne [dict get $disk target]} {
+            lappend used [partitionNumber [dict get $item target]]
+        }
+    }
+    set requests {}
+    set lines {}
+    setBusy 1
+    if {[llength $sources] > 1} {
+        # 保持分区号，之后才能按号对应写入。
+        set needed 0
+        foreach part $sources {
+            set number [dict get $part number]
+            if {$number in $used || ($table eq "dos" && $number > 4)} {
+                setBusy 0
+                alert "无法新建分区 $number：该编号已被占用或超出 MBR 主分区范围。请先删除 U 盘上的分区 $number。"
+                return
+            }
+            set mib [expr {([dict get $part size] + 1048575) / 1048576}]
+            lappend requests $number [expr {$mib * 1048576}] [partitionType $part $table $imageTable]
+            lappend lines "分区 $number：$mib MiB"
+            incr needed $mib
+        }
+        if {$needed > $available} {
+            setBusy 0
+            alert "所选空闲空间只有 $available MiB，放不下选中的镜像分区（共 $needed MiB）。"
+            return
+        }
+    } else {
+        set minimum 0
+        set number 0
+        set type L
+        set default $available
+        if {[llength $sources]} {
+            set part [lindex $sources 0]
+            set minimum [expr {([dict get $part size] + 1048575) / 1048576}]
+            set default $minimum
+            set type [partitionType $part $table $imageTable]
+            set wanted [dict get $part number]
+            if {$wanted ni $used && ($table ne "dos" || $wanted <= 4)} { set number $wanted }
+        }
+        set mib [askSize $default $minimum]
+        if {$mib eq ""} { setBusy 0; return }
+        if {![string is digit -strict $mib] || [scan $mib %d mib] != 1 || $mib < 1} {
+            setBusy 0; alert "请输入正整数（MiB）。"; return
+        }
+        if {$mib > $available} {
+            setBusy 0; alert "所选空闲空间只有 $available MiB，放不下 $mib MiB 的分区。"; return
+        }
+        lappend requests $number [expr {$mib * 1048576}] $type
+        lappend lines "一个分区：$mib MiB"
+    }
+    set detail "[dict get $disk model]  [dict get $disk target]
+序列号：[dict get $disk serial]
+
+[join $lines \n]
+
+建在所选的空闲空间内，该区域的旧文件系统标识会被清除。
+新分区没有格式化，写入镜像后才能使用。该盘所有分区会先被卸载。"
+    if {[dict get $disk pttype] eq ""} {
+        append detail "\n\n该盘没有分区表，将新建 [string toupper $table] 分区表，原有内容可能丢失。"
+    }
+    set answer [tk_messageBox -parent . -icon warning -type yesno -default no \
+        -title "确认新建分区" -message "修改 [dict get $disk target] 的分区表？" -detail $detail]
+    if {$answer ne "yes"} { setBusy 0; return }
+    set before {}
+    foreach item [diskPartitions $disk] { lappend before [dict get $item target] }
+    set ::selectNew [list $before]
+    runTable "新建分区" [list --create {*}[diskArguments $disk] $table {*}$gap {*}$requests]
+}
+
+proc volumeAction {action} {
+    set targets [volumeTargets $action]
+    if {$::busy || [llength $targets] == 0} return
+    set disk [selectedDisk]
+    set name [expr {$action eq "mount" ? "挂载" : "卸载"}]
+    setBusy 1
+    set ::percent 0
+    set ::statusText "正在$name…"
+    set command [list /bin/bash $::backend --volume $action [dict get $disk target] \
+        [dict get $disk serial] {*}$targets]
+    if {[catch {open |[concat $command {2>@1}] r} channel]} {
+        setBusy 0
+        set ::statusText "${name}失败"
+        alert $channel
+        return
+    }
+    set ::volumeOutput {}
+    fconfigure $channel -blocking 0 -buffering line -encoding utf-8
+    fileevent $channel readable [list readVolume $channel $name]
+}
+
+proc readVolume {channel name} {
+    while {[gets $channel line] >= 0} {
+        regsub {^STATUS } $line "" line
+        logLine $line
+        lappend ::volumeOutput $line
+    }
+    if {![eof $channel]} return
+    fconfigure $channel -blocking 1
+    set failed [catch {close $channel}]
+    set ::statusText [expr {$failed ? "${name}失败" : "${name}完成"}]
+    if {$failed} { alert "${name}失败：\n[join $::volumeOutput \n]" }
+    setBusy 0
+    refresh
+    # 自动选中刚新建的分区，便于直接烧录。
+    if {$::selectNew ne ""} {
+        set before [lindex $::selectNew 0]
+        set ::selectNew ""
+        set added {}
+        foreach item [diskPartitions [selectedDisk]] {
+            if {[dict get $item target] ni $before} { lappend added [dict get $item target] }
+        }
+        if {[llength $added]} {
+            set ::partTarget $added
+            set ::mode partition
+            showSelection
+        }
+    }
+}
+
+proc chooseDisk {} {
+    set ::partTarget ""
+    showSelection
+}
+
+proc parseList {output} {
+    set targetKeys {target disk serial path size sector seq targetSize start uuid model mounts}
+    # uuid 保存 PARTUUID（用于身份校验）；uuid_fs 是文件系统 UUID，仅用于显示。
+    set infoKeys {fstype fsver label uuid_fs parttype parttypename pttype startSector}
+    set items {}
+    set notes {}
+    foreach line [split $output "\n"] {
+        set fields [split $line "\t"]
+        switch -- [lindex $fields 0] {
+            TARGET {
+                set item {}
+                foreach key $targetKeys value [lrange $fields 1 end] { dict set item $key $value }
+                foreach key $infoKeys { dict set item $key "" }
+                dict set item startSector 0
+                dict set items [dict get $item target] $item
+            }
+            INFO {
+                set target [lindex $fields 1]
+                if {![dict exists $items $target]} continue
+                foreach key $infoKeys value [lrange $fields 2 end] { dict set items $target $key $value }
+            }
+            default { if {$line ne ""} { lappend notes $line } }
+        }
+    }
+    return [list [dict values $items] [join $notes "\n"]]
+}
+
+proc refresh {} {
+    if {$::busy} return
+    set previous [selectedDisk]
+    set previousParts [selectedPartitions]
+    if {[catch {exec /bin/bash $::backend --list 2>@1} output]} {
+        logLine $output
+        set output ""
+    }
+    lassign [parseList $output] items notes
+    set ::disks {}
+    set ::parts {}
+    set labels {}
+    foreach item $items {
+        if {[dict get $item target] ne [dict get $item disk]} {
+            lappend ::parts $item
+            continue
+        }
+        lappend ::disks $item
+        set model [dict get $item model]
+        if {$model eq ""} { set model "USB 设备" }
+        lappend labels "$model  [humanSize [dict get $item targetSize]]  ([dict get $item target])"
+    }
+    if {$notes ne $::lastNotes} {
+        if {$notes ne ""} { logLine $notes }
+        set ::lastNotes $notes
+    }
+    .f.device configure -values $labels
+    set selected -1
+    set index 0
+    foreach item $::disks {
+        if {$previous ne {} && [dict get $item target] eq [dict get $previous target]
+            && [dict get $item serial] eq [dict get $previous serial]} {
+            set selected $index
+        }
+        incr index
+    }
+    # 启动时选中第一个磁盘；运行中有多个候选时不自动挑选，避免换盘后误选另一只。
+    if {$selected < 0 && $previous eq {} && ($::startup ? [llength $::disks] > 0 : [llength $::disks] == 1)} {
+        set selected 0
+    }
+    set ::startup 0
+    if {$selected < 0} { .f.device set "" } else { .f.device current $selected }
+    # 分区身份变化后取消选择，需要用户重新点选。
+    set keep {}
+    if {$selected >= 0} {
+        foreach item [diskPartitions [selectedDisk]] {
+            foreach previousPart $previousParts {
+                set same 1
+                foreach key {target serial uuid start targetSize} {
+                    if {[dict get $item $key] ne [dict get $previousPart $key]} { set same 0 }
+                }
+                if {$same} { lappend keep [dict get $item target] }
+            }
+        }
+    }
+    set ::partTarget $keep
+    showSelection
+}
+
+proc autoRefresh {} {
+    # 下拉列表展开时不刷新，避免选项在点击时跳动。
+    if {[catch {set popup [ttk::combobox::PopdownWindow .f.device]}] || ![winfo ismapped $popup]} {
+        refresh
+    }
+    after 2000 autoRefresh
+}
+
+# 返回各段的左右边界：按容量比例分配，每段保留最小宽度。
+proc segmentEdges {width sizes} {
+    set count [llength $sizes]
+    set minimum [expr {min(92.0, ($width - 2.0) / $count)}]
+    set sum 0.0
+    foreach size $sizes { set sum [expr {$sum + $size}] }
+    set spare [expr {$width - 2 - $minimum * $count}]
+    set x 1.0
+    set edges [list $x]
+    foreach size $sizes {
+        set x [expr {$x + $minimum + $spare * $size / $sum}]
+        lappend edges $x
+    }
+    return $edges
+}
+
+proc readLayout {path} {
+    set output [exec /bin/bash $::backend --image $path]
+    set kind ""
+    set table ""
+    set size 0
+    set parts {}
+    foreach line [split $output "\n"] {
+        set fields [split $line "\t"]
+        if {[lindex $fields 0] eq "IMAGE"} {
+            lassign $fields - kind table size
+        } elseif {[lindex $fields 0] eq "PART"} {
+            set part {}
+            foreach key {number start size type fstype fsver label uuid typename} value [lrange $fields 1 end] {
+                dict set part $key $value
+            }
+            lappend parts $part
+        }
+    }
+    return [dict create kind $kind table $table size $size parts $parts]
+}
+
+# 已有镜像与读取来源的分区结构是否一致：整盘比较各分区起点和大小，单分区比较大小和文件系统。
+proc sameLayout {path item} {
+    if {[catch {readLayout $path} layout]} { return 0 }
+    set partitions [expr {$::mode eq "disk" ? [diskPartitions $item] : [selectedPartitions]}]
+    if {$::mode eq "partition" && [llength $partitions] < 2} { set partitions {} }
+    if {[llength $partitions]} {
+        set expected {}
+        foreach part $partitions {
+            lappend expected [list [expr {[dict get $part startSector] * 512}] [dict get $part targetSize]]
+        }
+        set actual {}
+        foreach part [dict get $layout parts] {
+            lappend actual [list [dict get $part start] [dict get $part size]]
+        }
+        return [expr {[dict get $layout kind] eq "table" && [lsort $actual] eq [lsort $expected]}]
+    }
+    if {[dict get $layout size] != [dict get $item targetSize]} { return 0 }
+    set fstype [dict get $item fstype]
+    if {$fstype eq ""} { return [expr {[dict get $layout kind] eq "unknown"}] }
+    return [expr {[dict get $layout kind] eq "filesystem"
+        && [dict get [lindex [dict get $layout parts] 0] fstype] eq $fstype}]
+}
+
+proc analyzeImage {} {
+    set ::imageKind ""
+    set ::imageParts {}
+    set ::imagePart ""
+    if {![file exists $::imagePath]} {
+        set ::imageKind new
+        set ::imageSize 0
+        .f.imageInfo configure -text "新文件（尚不存在）：只能用“读取”把 U 盘内容保存到这里，不能烧录。"
+        grid .f.imageInfo
+        showSelection
+        return
+    }
+    if {[catch {readLayout $::imagePath} layout]} {
+        logLine $layout
+        grid remove .f.imageInfo .f.imageMap .f.imageDetails
+        showSelection
+        return
+    }
+    set ::imageKind [dict get $layout kind]
+    set ::imageSize [dict get $layout size]
+    set ::imageParts [dict get $layout parts]
+    set table [dict get $layout table]
+    # 只有一个分区时自动选中。
+    if {[llength $::imageParts] == 1} { set ::imagePart [dict get [lindex $::imageParts 0] number] }
+    set total [humanSize $::imageSize]
+    switch -- $::imageKind {
+        table {
+            set name [expr {$table eq "dos" ? "MBR" : [string toupper $table]}]
+            set text "整盘镜像（$total）：$name 分区表，[llength $::imageParts] 个分区。可整盘烧录，或点选分区单独写入（Ctrl+单击多选）。"
+        }
+        filesystem {
+            set text "单个文件系统镜像（$total）：没有分区表。请用“分区”烧录到现有分区。"
+        }
+        default {
+            set text "未识别出分区表或文件系统（$total）。只能整盘原样写入，请先确认镜像来源。"
+            if {$::imageSize == 0} { set text "文件是空的（0 字节），不能烧录。" }
+        }
+    }
+    foreach part $::imageParts {
+        if {[dict get $part start] + [dict get $part size] > $::imageSize} {
+            append text "\n警告：有分区超出镜像末尾，文件可能不完整。"
+            break
+        }
+    }
+    .f.imageInfo configure -text $text
+    grid .f.imageInfo
+    showSelection
+}
+
+proc drawImageMap {} {
+    set map .f.imageMap
+    $map delete all
+    if {$::imageKind eq "new"} {
+        grid $map
+        set width [winfo width .f.map]
+        if {$width <= 1} { set width [$map cget -width] }
+        $map create rectangle 1 1 [expr {$width - 2}] 70 -fill white -outline #999999 -dash {4 4}
+        $map create text [expr {$width / 2}] 35 -text "空白文件" -fill #777777
+        return
+    }
+    if {[llength $::imageParts] == 0} {
+        grid remove $map
+        return
+    }
+    grid $map
+    set segments {}
+    set end 0
+    foreach part [lsort -command compareImageStart $::imageParts] {
+        set begin [dict get $part start]
+        if {$begin - $end > 4194304} { lappend segments [list [expr {$begin - $end}] {}] }
+        lappend segments [list [dict get $part size] $part]
+        set end [expr {$begin + [dict get $part size]}]
+    }
+    if {$::imageSize - $end > 4194304} { lappend segments [list [expr {$::imageSize - $end}] {}] }
+    set width [winfo width .f.map]
+    if {$width <= 1} { set width [$map cget -width] }
+    set sizes {}
+    foreach segment $segments { lappend sizes [lindex $segment 0] }
+    set edges [segmentEdges $width $sizes]
+    set index 0
+    foreach segment $segments {
+        lassign $segment size part
+        lassign [lrange $edges $index $index+1] x next
+        set fill #f2f2f2
+        set color black
+        set lines [list "未分配" [humanSize $size]]
+        if {$part ne {}} {
+            set fill #e8f0fb
+            set type [expr {[dict get $part fstype] ne "" ? [dict get $part fstype] : "未识别"}]
+            set number [dict get $part number]
+            set lines [list [expr {$number == 0 ? "文件系统" : "分区 $number"}] "[humanSize $size] $type"]
+            if {[dict get $part label] ne ""} { set lines [linsert $lines 0 [dict get $part label]] }
+        }
+        set tag image$index
+        if {$part ne {} && $::mode eq "partition" && [dict get $part number] in $::imagePart} {
+            set fill #e95420
+            set color white
+        }
+        $map create rectangle $x 1 $next 70 -fill $fill -outline #999999 -tags $tag
+        $map create text [expr {($x + $next) / 2}] 35 -text [join $lines "\n"] -fill $color \
+            -width [expr {$next - $x - 4}] -justify center -font TkSmallCaptionFont -tags $tag
+        if {$part ne {}} {
+            $map bind $tag <Button-1> [list selectImagePart [dict get $part number]]
+            $map bind $tag <Control-Button-1> [list selectImagePart [dict get $part number] 1]
+        }
+        incr index
+    }
+}
+
+proc compareImageStart {a b} {
+    set x [dict get $a start]
+    set y [dict get $b start]
+    return [expr {$x < $y ? -1 : ($x > $y ? 1 : 0)}]
+}
+
+proc chooseImage {} {
+    set path [askImage "选择镜像，或输入新文件名"]
+    if {$path eq ""} return
+    loadImage $path
+    if {[file exists $::imagePath]} { remember $::lastImageFile $::imagePath }
+}
+
+# 用保存对话框，既能选已有镜像，也能输入尚不存在的文件名。
+proc askImage {title {directory ""} {name ""}} {
+    set previous $::imagePath
+    if {$previous eq ""} { set previous [recall $::lastImageFile] }
+    if {$::imagePath ne ""} { set name [file tail $::imagePath] }
+    if {$previous ne ""} { set directory [file dirname $previous] }
+    if {![file isdirectory $directory]} { set directory [pwd] }
+    set path [tk_getSaveFile -parent . -title $title -defaultextension .img \
+        -initialdir $directory -initialfile $name -confirmoverwrite 0 \
+        -filetypes {{{IMG 镜像} {.img .IMG}} {{所有文件} *}}]
+    if {$path eq ""} { return "" }
+    return [file normalize $path]
+}
+
+proc loadImage {path} {
+    set ::imagePath [file normalize $path]
+    .f.image xview end
+    set ::percent 0
+    if {[file exists $::imagePath]} {
+        set ::statusText "就绪：镜像大小 [humanSize [file size $::imagePath]]"
+    } else {
+        set ::statusText "就绪：新文件，可读取"
+    }
+    analyzeImage
+}
+
+# 记录失败不影响使用。
+proc remember {record value} {
+    catch {
+        file mkdir [file dirname $record]
+        set channel [open $record w]
+        fconfigure $channel -encoding utf-8
+        puts -nonewline $channel $value
+        close $channel
+    }
+}
+
+proc recall {record} {
+    if {[catch {
+        set channel [open $record r]
+        fconfigure $channel -encoding utf-8
+        set value [read $channel]
+        close $channel
+    }]} { return "" }
+    return $value
+}
+
+proc restoreImage {} {
+    set path [recall $::lastImageFile]
+    if {[file isfile $path] && [file readable $path]} { loadImage $path }
+}
+
+proc showAbout {} {
+    tk_messageBox -parent . -icon info -title "关于" -message "IMG 烧录工具" -detail \
+"版权所有 © 2026 GE Healthcare
+
+作者：Zhang Jiheng（SSO: 212597558）
+邮箱：jiheng.zhang@gehealthcare.com
+公司：GE Healthcare
+
+功能
+• 把 .img 烧录到 USB 整盘或分区，回读校验
+• 把整盘或分区读取为 .img
+• 查看 U 盘和镜像的分区信息
+• 挂载、卸载、删除和新建分区
+
+用法
+1. 选择 U 盘和镜像文件。
+2. 选“整盘”，或选“分区”后在分区图中点选（Ctrl+单击多选）。
+3. 点“烧录”或“读取”，确认后授权。
+
+注意：烧录和修改分区会覆盖数据，请先备份并核对目标。"
+}
+
+proc alert {message} {
+    tk_messageBox -parent . -icon error -title "IMG 烧录工具" -message $message
+}
+
+proc setBusy {value} {
+    set ::busy $value
+    set state [expr {$value ? "disabled" : "!disabled"}]
+    foreach widget {.f.refresh .f.choose .f.mode.disk .f.mode.partition .f.trim .f.buttons.read .f.buttons.close .f.device} {
+        $widget state $state
+    }
+    updateStartButton
+    updateVolumeButtons
+}
+
+proc missingTarget {} {
+    if {[selectedDisk] eq {}} { return "请先选择 U 盘。" }
+    return "请先在分区图中点选一个分区。"
+}
+
+proc imageUsable {} {
+    if {$::imageKind eq "new"} { alert "镜像文件尚不存在，只能读取，不能烧录。"; return 0 }
+    if {![file isfile $::imagePath] || ![file readable $::imagePath]} {
+        alert "请先选择可读取的镜像文件。"; return 0
+    }
+    if {[string tolower [file extension $::imagePath]] ne ".img"} {
+        alert "仅支持未压缩的 .img 文件；.img.gz 请先解压。"; return 0
+    }
+    return 1
+}
+
+# 写入一个或多个分区：先全部检查，再一次授权写入。
+proc startPartitions {} {
+    set targets [selectedPartitions]
+    if {![llength $targets]} { alert [missingTarget]; return }
+    if {![imageUsable]} return
+    if {$::imageKind ni {table filesystem}} {
+        alert "镜像中未识别出分区或文件系统，不能按分区写入。"; return
+    }
+    set fileSize [file size $::imagePath]
+    if {$::imageKind eq "filesystem"} {
+        if {[llength $targets] != 1} { alert "单个文件系统镜像只能写入一个分区，请只选一个目标。"; return }
+        set pairs [list [list [dict create number 0 start 0 size $fileSize] [lindex $targets 0]]]
+    } elseif {[catch {writePairs [selectedImageParts] $targets} pairs]} {
+        alert $pairs; return
+    }
+
+    set problems {}
+    set mappings {}
+    set mounted {}
+    set unused {}
+    foreach pair $pairs {
+        lassign $pair part item
+        set number [dict get $part number]
+        set size [dict get $part size]
+        set target [dict get $item target]
+        set room [dict get $item targetSize]
+        set name [expr {$number == 0 ? "镜像文件" : "镜像分区 $number"}]
+        if {[dict get $part start] + $size > $fileSize} {
+            lappend problems "$name 超出文件末尾，镜像可能不完整。"
+        } elseif {$size > $room} {
+            lappend problems "$name（$size 字节）大于目标 $target（$room 字节），无法写入。"
+        } elseif {$size == 0 || $size % [dict get $item sector] != 0} {
+            lappend problems "$name 为空，或大小未按目标扇区对齐。"
+        }
+        lappend mappings "$name（[humanSize $size]） → $target（[humanSize $room]）"
+        if {[dict get $item mounts] ne ""} { lappend mounted [dict get $item mounts] }
+        if {$size < $room} { lappend unused "$target 多出 [humanSize [expr {$room - $size}]]" }
+    }
+    if {[llength $problems]} { alert "未写入任何数据。\n[join $problems \n]"; return }
+
+    set item [lindex $pairs 0 1]
+    set detail "[dict get $item model]
+序列号：[dict get $item serial]
+镜像：$::imagePath
+
+[join $mappings \n]"
+    if {[llength $unused]} { append detail "\n\n目标比来源大的部分将无法使用：[join $unused ，]" }
+    if {[llength $mounted]} { append detail "\n\n将先卸载：[join $mounted {, }]" }
+    setBusy 1
+    set scope [expr {[llength $pairs] == 1 ? "该分区的全部数据" : "这 [llength $pairs] 个分区的全部数据"}]
+    set answer [tk_messageBox -parent . -icon warning -type yesno -default no \
+        -title "确认覆盖" -message "$scope 将被覆盖，无法恢复。继续吗？" -detail $detail]
+    if {$answer ne "yes"} { setBusy 0; return }
+
+    set names {}
+    foreach pair $pairs { lappend names [dict get [lindex $pair 1] target] }
+    logLine "开始写入 $::imagePath -> [join $names 、]"
+    set success "已写入 [join $names 、]，回读校验通过。"
+    set failure "烧录或校验未成功，部分分区可能已改写或不完整。详情见窗口中的日志。"
+    # 单个文件系统镜像以长度 0 表示整个文件。
+    if {[llength $pairs] == 1} {
+        lassign [lindex $pairs 0] part item
+        set command [list pkexec /bin/bash $::backend --write $::imagePath partition \
+            [dict get $item disk] [dict get $item target]]
+        set extra [expr {[dict get $part number] == 0 ? {0 0} : [list [dict get $part start] [dict get $part size]]}]
+        runBackend $command $item $success "" $failure $extra
+        return
+    }
+    set command [list pkexec /bin/bash $::backend --write-multi $::imagePath [dict get $item disk]]
+    set groups {}
+    foreach pair $pairs {
+        lassign $pair part target
+        foreach key {target targetSize start uuid} { lappend groups [dict get $target $key] }
+        lappend groups [dict get $part start] [dict get $part size]
+    }
+    runBackend $command $item $success "" $failure $groups {serial path size sector seq}
+}
+
+proc start {} {
+    if {$::mode eq "partition"} { startPartitions; return }
+    set item [selectedTarget]
+    if {$item eq {}} { alert [missingTarget]; return }
+    if {![imageUsable]} return
+    set size [file size $::imagePath]
+    if {$size > [dict get $item targetSize]} {
+        alert "镜像（[humanSize $size]，$size 字节）大于目标 [dict get $item target]（[humanSize [dict get $item targetSize]]，[dict get $item targetSize] 字节），无法写入。"
+        return
+    }
+    if {$size == 0 || $size % [dict get $item sector] != 0} {
+        alert "镜像为空，或大小未按目标扇区对齐。"; return
+    }
+    set target [dict get $item target]
+    set scope "整只磁盘的分区表和全部数据"
+    set detail "目标：$target  [dict get $item model]  [humanSize [dict get $item targetSize]]
+序列号：[dict get $item serial]
+镜像：$::imagePath"
+    if {$::imageKind eq "filesystem"} {
+        append detail "\n\n注意：这是单个文件系统镜像，整盘写入后 U 盘将没有分区表。"
+    }
+    if {[dict get $item mounts] ne ""} {
+        append detail "\n\n将先卸载：[dict get $item mounts]"
+    }
+    # 确认框打开期间暂停刷新，保证确认内容与实际写入目标一致。
+    setBusy 1
+    set answer [tk_messageBox -parent . -icon warning -type yesno -default no \
+        -title "确认覆盖" -message "$scope 将被覆盖，无法恢复。继续吗？" -detail $detail]
+    if {$answer ne "yes"} { setBusy 0; return }
+
+    set command [list pkexec /bin/bash $::backend --write $::imagePath disk \
+        [dict get $item disk] $target]
+    logLine "开始写入 $::imagePath -> $target"
+    runBackend $command $item "已写入 $target，回读校验通过。" "" \
+        "烧录或校验未成功，请勿使用此 U 盘启动。详情见窗口中的日志。" {0 0}
+}
+
+# 整盘读取时只需读到最后一个分区末尾；0 表示读取全部。
+proc trimLength {item} {
+    if {$::mode ne "disk" || !$::trim} { return 0 }
+    set end 0
+    foreach part [diskPartitions $item] {
+        set stop [expr {[dict get $part startSector] * 512 + [dict get $part targetSize]}]
+        if {$stop > $end} { set end $stop }
+    }
+    return [expr {$end < [dict get $item targetSize] ? $end : 0}]
+}
+
+proc startRead {} {
+    set many [expr {$::mode eq "partition" ? [selectedPartitions] : {}}]
+    if {[llength $many] < 2} { set many {} }
+    if {[llength $many]} {
+        set item [selectedDisk]
+        set names {}
+        set size 0
+        set length 0
+        set mounted {}
+        foreach part $many {
+            lappend names [dict get $part target]
+            incr size [dict get $part targetSize]
+            set stop [expr {[dict get $part startSector] * 512 + [dict get $part targetSize]}]
+            if {$stop > $length} { set length $stop }
+            if {[dict get $part mounts] ne ""} { lappend mounted [dict get $part mounts] }
+        }
+        if {[dict get $item sector] != 512 ||
+            ([dict get $item pttype] eq "dos" && [lindex [targetNumbers $many] end] > 4)} {
+            alert "暂不支持把逻辑分区或 4K 扇区盘的多个分区读到一个镜像，请逐个读取。"; return
+        }
+        set target [join $names 、]
+        set mounts [join $mounted {, }]
+        set suffix [file tail [dict get $item target]]-p[join [targetNumbers $many] p]
+    } else {
+        set item [selectedTarget]
+        if {$item eq {}} { alert [missingTarget]; return }
+        set target [dict get $item target]
+        set size [dict get $item targetSize]
+        set length [trimLength $item]
+        set mounts [dict get $item mounts]
+        set suffix [file tail $target]
+    }
+    # 对话框打开期间暂停刷新，保证读取目标不变。
+    setBusy 1
+    # 使用文件框中指定的文件；未指定或不可用时才弹框。
+    set output $::imagePath
+    set ask [expr {$output eq ""}]
+    while 1 {
+        if {$ask} {
+            set output [askImage "把 $target 保存为镜像" [recall $::lastSaveFile] \
+                "usb-$suffix-[clock format [clock seconds] -format %Y%m%d].img"]
+            if {$output eq ""} { setBusy 0; return }
+            loadImage $output
+        }
+        set ask 1
+        if {[string tolower [file extension $output]] ne ".img"} {
+            alert "保存的文件名必须以 .img 结尾。"
+            continue
+        }
+        set exists [file exists $output]
+        if {!$exists || [sameLayout $output $item]} break
+        alert "已有文件 [file tail $output] 的分区结构与 $target 不一致，请更改文件名。"
+    }
+    set amount "[humanSize $size]（与来源容量相同，含未使用空间）"
+    if {[llength $many]} {
+        set amount "文件长约 [humanSize $length]；带分区表，只含选中分区的数据（[humanSize $size]）"
+    } elseif {$length} {
+        set amount "约 [humanSize $length]（只读到最后一个分区末尾，不含其后的 [humanSize [expr {$size - $length}]]）"
+    }
+    set detail "来源：$target  [dict get $item model]
+序列号：[dict get $item serial]
+保存到：$output
+镜像大小：$amount"
+    if {$mounts ne ""} {
+        append detail "\n\n将先卸载：$mounts"
+    }
+    if {$exists} {
+        append detail "\n\n原文件大小 [humanSize [file size $output]]，读取成功后被替换，无法恢复。"
+        set answer [tk_messageBox -parent . -icon warning -type yesno -default no \
+            -title "确认覆盖文件" -message "文件已存在且分区结构一致，将被覆盖。继续吗？" -detail $detail]
+    } else {
+        set answer [tk_messageBox -parent . -icon question -type yesno -default yes \
+            -title "确认读取" -message "读取 $target 到镜像文件？" -detail $detail]
+    }
+    if {$answer ne "yes"} { setBusy 0; return }
+    remember $::lastSaveFile [file dirname $output]
+
+    logLine "开始读取 $target -> $output"
+    set failure "读取未成功，未生成镜像文件。详情见窗口中的日志。"
+    if {[llength $many]} {
+        set command [list /bin/bash $::backend --save-multi $output [dict get $item disk]]
+        set groups {}
+        foreach part $many {
+            foreach key {target targetSize start uuid} { lappend groups [dict get $part $key] }
+        }
+        runBackend $command $item "已保存镜像并通过校验。" $output $failure $groups {serial path size sector seq}
+        return
+    }
+    set command [list /bin/bash $::backend --save $output $::mode [dict get $item disk] $target]
+    runBackend $command $item "已保存镜像并通过校验。" $output $failure [list $length]
+}
+
+# 返回完成框的说明和图标。
+proc ejectDisk {disk serial} {
+    set ::statusText "正在安全弹出 U 盘…"
+    update idletasks
+    if {[catch {exec /bin/bash $::backend --eject $disk $serial 2>@1} output]} {
+        logLine $output
+        return [list "安全弹出失败，请先不要拔出。\n请在文件管理器中弹出后再拔出 U 盘。\n\n$output" warning]
+    }
+    logLine "已安全弹出 $disk"
+    return [list "U 盘已安全弹出，可以拔出。" info]
+}
+
+proc runBackend {command item success successDetail failure {extra {}} {keys {serial path size sector seq targetSize start uuid}}} {
+    # 写入成功后自动弹出；读取不弹出。
+    set ::ejectTarget {}
+    if {[lsearch -regexp $command {^--write(-multi)?$}] >= 0} {
+        set ::ejectTarget [list [dict get $item disk] [dict get $item serial]]
+    }
+    foreach key $keys {
+        lappend command [dict get $item $key]
+    }
+    lappend command {*}$extra
+    set ::checksum ""
+    set ::percent 0
+    set ::statusText "等待管理员授权…"
+    if {[catch {open |[concat $command {2>@1}] r} channel]} {
+        setBusy 0
+        set ::statusText "失败"
+        alert $channel
+        return
+    }
+    fconfigure $channel -blocking 0 -buffering line -encoding utf-8
+    fileevent $channel readable [list readBackend $channel $success $successDetail $failure]
+}
+
+proc readBackend {channel success successDetail failure} {
+    while {[gets $channel line] >= 0} {
+        if {[regexp {^PROGRESS (\d+)$} $line -> value]} {
+            set ::percent $value
+        } elseif {[regexp {^STATUS (.*)$} $line -> message]} {
+            set ::statusText $message
+            set ::percent 0
+            logLine $message
+        } elseif {[regexp {^SHA-256: ([0-9a-f]{64})$} $line -> value]} {
+            set ::checksum $value
+        } else {
+            logLine $line
+        }
+    }
+    if {![eof $channel]} return
+    fconfigure $channel -blocking 1
+    set failed [catch {close $channel} reason]
+    if {!$failed && $::checksum ne ""} {
+        # 读取成功后显示新镜像的分区并记住它。
+        if {$successDetail eq $::imagePath} {
+            loadImage $::imagePath
+            remember $::lastImageFile $::imagePath
+        }
+        set ::percent 100
+        logLine "SHA-256: $::checksum"
+        set icon info
+        if {[llength $::ejectTarget]} {
+            lassign [ejectDisk {*}$::ejectTarget] successDetail icon
+        }
+        set ::statusText "完成：校验通过"
+        tk_messageBox -parent . -icon $icon -title "完成" -message $success -detail $successDetail
+    } else {
+        if {$failed} { logLine $reason }
+        set ::statusText "失败"
+        alert $failure
+    }
+    setBusy 0
+    refresh
+}
+
+proc closeWindow {} {
+    if {$::busy} {
+        alert "正在处理，请等待完成后再关闭。"
+        return
+    }
+    exit
+}
+
+bind .f.device <<ComboboxSelected>> chooseDisk
+wm protocol . WM_DELETE_WINDOW closeWindow
+# 启动时窗口尚未布局，镜像分区图在尺寸确定后重画。
+bind .f.imageMap <Configure> drawImageMap
+autoRefresh
+restoreImage
+__IMG_WRITER_EOF__
+cat > "$work/img-writer.sh" <<'__IMG_WRITER_EOF__'
+#!/usr/bin/env bash
+# 无参数：启动图形界面；--list / --image / --volume / --write[-multi] / --save[-multi] / --delete / --create 供界面调用，--read[-multi] 供保存时提权调用。
+set -uo pipefail
+
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+fail() {
+  printf '错误：%s\n' "$*" >&2
+  return 1
+}
+
+check_commands() {
+  local command
+  for command in "$@"; do
+    command -v "$command" >/dev/null 2>&1 || {
+      fail "缺少必要程序：$command"
+      return 1
+    }
+  done
+}
+
+# 每行输出一个挂载点（交换分区为 [SWAP]），并还原 lsblk 的 \x20 等转义。
+mounts_of() {
+  local raw line
+  raw=$(lsblk -nrpo MOUNTPOINTS -- "$1") || return 1
+  while IFS= read -r line; do
+    [[ -z $line ]] || printf '%b\n' "$line"
+  done <<< "$raw"
+}
+
+# 系统在用的挂载点：所在磁盘一律不能写，更不能自动卸载。
+is_system_mount() {
+  case $1 in
+    /|/usr|/usr/*|/boot|/boot/*|/var|/var/*|/home|/etc|/nix|/nix/*) return 0 ;;
+    /cdrom|/run/live/*|/run/initramfs/*|'[SWAP]') return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+inspect_disk() {
+  local device=$1 name ro type transport types mount
+  [[ $device =~ ^/dev/[a-zA-Z0-9._-]+$ && -b $device ]] || {
+    fail "设备不存在或不是整个块设备：$device"; return 1;
+  }
+  name=${device#/dev/}
+  type=$(lsblk -dnro TYPE -- "$device") || { fail "无法读取设备类型：$device"; return 1; }
+  transport=$(lsblk -dnro TRAN -- "$device") || { fail "无法读取设备接口：$device"; return 1; }
+  ro=$(lsblk -dnro RO -- "$device") || { fail "无法读取设备的只读状态：$device"; return 1; }
+  [[ $type == disk && $transport == usb && $ro == 0 ]] || {
+    fail "仅支持可写的 USB 整盘：$device"; return 1;
+  }
+  disk_serial=$(lsblk -dnro SERIAL -- "$device") || { fail "无法读取设备序列号：$device"; return 1; }
+  [[ -n $disk_serial ]] || { fail "设备没有可用序列号，无法安全确认身份：$device"; return 1; }
+  disk_model=$(lsblk -dno MODEL -- "$device") || { fail "无法读取设备型号：$device"; return 1; }
+  disk_model=${disk_model%"${disk_model##*[![:space:]]}"}
+  disk_size=$(lsblk -bdnro SIZE -- "$device") || { fail "无法读取设备容量：$device"; return 1; }
+  [[ $disk_size =~ ^[0-9]+$ && $disk_size -gt 0 ]] || {
+    fail "设备容量无效（读卡器可能没有插卡）：$device"; return 1;
+  }
+  disk_path=$(readlink -f "/sys/class/block/$name/device") || {
+    fail "无法读取设备拓扑：$device"; return 1;
+  }
+  disk_sector=$(<"/sys/class/block/$name/queue/logical_block_size") || {
+    fail "无法读取设备扇区大小：$device"; return 1;
+  }
+  [[ $disk_sector =~ ^[0-9]+$ && $disk_sector -gt 0 ]] || {
+    fail "设备扇区大小无效：$device"; return 1;
+  }
+  if [[ -r /sys/class/block/$name/diskseq ]]; then
+    disk_seq=$(<"/sys/class/block/$name/diskseq")
+  else
+    disk_seq=unavailable
+  fi
+  types=$(lsblk -nro TYPE -- "$device") || { fail "无法检查设备的子设备：$device"; return 1; }
+  while IFS= read -r type; do
+    [[ $type == disk || $type == part ]] || {
+      fail "$device 上有正在使用的映射设备（$type），请先关闭加密卷、LVM 或 RAID。"; return 1;
+    }
+  done <<< "$types"
+  disk_mounts=$(mounts_of "$device") || { fail "无法检查设备挂载状态：$device"; return 1; }
+  while IFS= read -r mount; do
+    if is_system_mount "$mount"; then
+      fail "$device 正被系统使用（$mount），禁止写入。"; return 1
+    fi
+  done <<< "$disk_mounts"
+}
+
+check_same_disk() {
+  local device=$1 expected_serial=$2 expected_path=$3 expected_size=$4
+  local expected_sector=$5 expected_seq=$6
+  inspect_disk "$device" || return 1
+  [[ $disk_serial == "$expected_serial" && $disk_path == "$expected_path" &&
+     $disk_size == "$expected_size" && $disk_sector == "$expected_sector" &&
+     $disk_seq == "$expected_seq" ]] || {
+    fail "U 盘身份或状态已变化，停止操作：$device"; return 1;
+  }
+}
+
+inspect_target() {
+  local mode=$1 device=$2 target=$3 name type parent ro
+  if [[ $mode == disk && $target == "$device" ]]; then
+    target_size=$disk_size
+    target_start=disk
+    target_uuid=disk
+    return 0
+  fi
+  [[ $mode == partition && $target =~ ^/dev/[a-zA-Z0-9._-]+$ && -b $target ]] || {
+    fail "目标分区无效：$target"; return 1;
+  }
+  name=${target#/dev/}
+  type=$(lsblk -dnro TYPE -- "$target") || { fail "无法读取分区类型：$target"; return 1; }
+  parent=$(lsblk -dnro PKNAME -- "$target") || { fail "无法读取分区所属磁盘：$target"; return 1; }
+  ro=$(lsblk -dnro RO -- "$target") || { fail "无法读取分区只读状态：$target"; return 1; }
+  [[ $type == part && /dev/$parent == "$device" && $ro == 0 ]] || {
+    fail "目标不是该 USB 磁盘上的可写分区：$target"; return 1;
+  }
+  target_size=$(lsblk -bdnro SIZE -- "$target") || { fail "无法读取分区大小：$target"; return 1; }
+  target_uuid=$(lsblk -dnro PARTUUID -- "$target") || { fail "无法读取分区标识：$target"; return 1; }
+  target_start=$(<"/sys/class/block/$name/start") || { fail "无法读取分区起始位置：$target"; return 1; }
+  [[ $target_size =~ ^[0-9]+$ && $target_size -gt 0 && $target_start =~ ^[0-9]+$ ]] || {
+    fail "分区大小或起始位置无效：$target"; return 1;
+  }
+}
+
+check_same_target() {
+  local mode=$1 device=$2 target=$3 expected_size=$4 expected_start=$5 expected_uuid=$6
+  inspect_target "$mode" "$device" "$target" || return 1
+  [[ $target_size == "$expected_size" && $target_start == "$expected_start" &&
+     $target_uuid == "$expected_uuid" ]] || {
+    fail "目标分区身份或大小已变化，停止操作：$target"; return 1;
+  }
+}
+
+check_unmounted() {
+  local mounts
+  mounts=$(mounts_of "$1") || { fail "无法检查挂载状态：$1"; return 1; }
+  [[ -z $mounts ]] || { fail "$1 仍处于挂载状态：${mounts//$'\n'/, }"; return 1; }
+}
+
+# 整盘目标会卸载全部分区；分区目标只卸载该分区。不使用强制或延迟卸载。
+unmount_target() {
+  local target=$1 mounts mount
+  mounts=$(mounts_of "$target") || { fail "无法检查挂载状态：$target"; return 1; }
+  [[ -n $mounts ]] || return 0
+  # 倒序处理，保证嵌套挂载点先卸载。
+  while IFS= read -r mount; do
+    if is_system_mount "$mount"; then
+      fail "拒绝卸载系统挂载点：$mount"; return 1
+    fi
+    printf 'STATUS 正在卸载 %s\n' "$mount"
+    umount -- "$mount" || {
+      fail "无法卸载 $mount。请关闭正在使用它的文件、终端或程序（镜像文件不能放在目标盘上）。"
+      return 1
+    }
+  done <<< "$(printf '%s\n' "$mounts" | LC_ALL=C sort -r)"
+  check_unmounted "$target"
+}
+
+# 读取镜像（或其中一段）的文件系统标识；识别不到时各变量为空。
+probe_image() {
+  local probe line
+  fs_type= fs_version= fs_label= fs_uuid= fs_usage= fs_table=
+  probe=$(blkid -p -o export "${@:2}" -- "$1" 2>/dev/null) || return 0
+  while IFS= read -r line; do
+    case $line in
+      TYPE=*) fs_type=${line#TYPE=} ;;
+      VERSION=*) fs_version=${line#VERSION=} ;;
+      LABEL=*) fs_label=${line#LABEL=}; fs_label=${fs_label//\\/}; fs_label=${fs_label//$'\t'/ } ;;
+      USAGE=*) fs_usage=${line#USAGE=} ;;
+      UUID=*) fs_uuid=${line#UUID=} ;;
+      PTTYPE=*) fs_table=${line#PTTYPE=} ;;
+    esac
+  done <<< "$probe"
+}
+
+# 供界面显示镜像内部结构：一行 IMAGE，随后每个分区一行 PART（位置和大小以字节为单位）。
+describe_image() {
+  local image=$1 size dump line sector=512 number start length type types begin
+  local -A type_names=()
+  [[ -f $image && -r $image ]] || { fail "镜像不是可读的普通文件：$image"; return 1; }
+  size=$(stat -Lc '%s' -- "$image") || return 1
+  probe_image "$image"
+  if [[ $fs_usage == filesystem && -z $fs_table ]]; then
+    printf 'IMAGE\tfilesystem\t\t%s\n' "$size"
+    printf 'PART\t0\t0\t%s\t\t%s\t%s\t%s\t%s\t\n' "$size" "$fs_type" "$fs_version" "$fs_label" "$fs_uuid"
+    return 0
+  fi
+  if [[ -z $fs_table ]] || ! dump=$(LC_ALL=C sfdisk -d -- "$image" 2>/dev/null); then
+    printf 'IMAGE\tunknown\t\t%s\n' "$size"
+    return 0
+  fi
+  printf 'IMAGE\ttable\t%s\t%s\n' "$fs_table" "$size"
+  # 分区类型的可读名称，按起始扇区对应。
+  types=$(LC_ALL=C sfdisk -l -o Start,Type -- "$image" 2>/dev/null)
+  while read -r begin type; do
+    [[ $begin =~ ^[0-9]+$ ]] && type_names[$begin]=$type
+  done <<< "$types"
+  while IFS= read -r line; do
+    if [[ $line =~ ^sector-size:\ *([0-9]+) ]]; then sector=${BASH_REMATCH[1]}; fi
+    [[ $line =~ ([0-9]+)\ :\ start=\ *([0-9]+),\ size=\ *([0-9]+),\ type=([^,]+) ]] || continue
+    number=${BASH_REMATCH[1]} type=${BASH_REMATCH[4]}
+    begin=${BASH_REMATCH[2]}
+    start=$((begin * sector)) length=$((BASH_REMATCH[3] * sector))
+    # 扩展分区只是逻辑分区的容器。
+    [[ $type != @(5|f|85) ]] || continue
+    probe_image "$image" -O "$start" -S "$length"
+    printf 'PART\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      "$number" "$start" "$length" "$type" "$fs_type" "$fs_version" "$fs_label" "$fs_uuid" "${type_names[$begin]:-}"
+  done <<< "$dump"
+}
+
+check_filesystem_image() {
+  local probe line usage= type= table=
+  probe=$(blkid -p -o export -- "$1") || {
+    fail "无法识别镜像中的文件系统；分区模式仅支持可识别的文件系统镜像。"; return 1;
+  }
+  while IFS= read -r line; do
+    case $line in
+      USAGE=*) usage=${line#USAGE=} ;;
+      TYPE=*) type=${line#TYPE=} ;;
+      PTTYPE=*) table=${line#PTTYPE=} ;;
+    esac
+  done <<< "$probe"
+  [[ $usage == filesystem && -n $type && -z $table ]] || {
+    fail "分区模式仅接受不含分区表的可识别文件系统镜像；整盘镜像请选择整盘模式。"
+    return 1
+  }
+}
+
+# 挂载或卸载指定分区（或无分区表的整盘文件系统）。通过 udisks，以桌面用户身份运行。
+volume_action() {
+  local action=$1 device=$2 serial=$3 target parent mounts remaining status=0
+  shift 3
+  (( EUID != 0 )) || { fail "请以普通桌面用户运行。"; return 1; }
+  [[ $action == mount || $action == unmount ]] || { fail "未知操作：$action"; return 1; }
+  # 系统盘和非 USB 盘在此被拒绝。
+  inspect_disk "$device" || return 1
+  [[ $disk_serial == "$serial" ]] || { fail "U 盘身份已变化，停止操作：$device"; return 1; }
+  for target; do
+    if [[ $target != "$device" ]]; then
+      parent=$(lsblk -dnro PKNAME -- "$target") && [[ /dev/$parent == "$device" ]] || {
+        fail "目标不是 $device 上的分区：$target"; status=1; continue;
+      }
+    fi
+    mounts=$(mounts_of "$target") || { fail "无法检查挂载状态：$target"; status=1; continue; }
+    if [[ $action == mount ]]; then
+      [[ -n $mounts ]] || udisksctl mount -b "$target" || status=1
+      continue
+    fi
+    # 同一分区可能挂载在多处，逐个卸载。
+    while [[ -n $mounts ]]; do
+      udisksctl unmount -b "$target" || { status=1; break; }
+      remaining=$(mounts_of "$target") && [[ $remaining != "$mounts" ]] || {
+        fail "卸载后状态未变化：$target"; status=1; break;
+      }
+      mounts=$remaining
+    done
+  done
+  return "$status"
+}
+
+# 安全弹出：卸载全部分区后给 U 盘断电。桌面可能刚自动重新挂载，因此失败时重试。
+eject_disk() {
+  local device=$1 serial=$2 names name attempt
+  local -a nodes
+  for attempt in 1 2 3; do
+    names=$(lsblk -nrpo NAME -- "$device") || { fail "无法枚举 $device 的分区。"; return 1; }
+    nodes=()
+    # 倒序：分区在前，磁盘本身最后。
+    while IFS= read -r name; do nodes=("$name" "${nodes[@]}"); done <<< "$names"
+    if volume_action unmount "$device" "$serial" "${nodes[@]}" &&
+       sync && udisksctl power-off -b "$device"; then
+      return 0
+    fi
+    (( attempt == 3 )) || sleep 1
+  done
+  return 1
+}
+
+# 删除所选分区（只改分区表）。改分区表前须卸载整盘。
+delete_partitions() {
+  local device=$1 i number numbers
+  local -a disk_identity=("${@:1:6}") groups=("${@:7}")
+  (( EUID == 0 )) || { fail "修改分区表需要管理员授权。"; return 1; }
+  check_same_disk "${disk_identity[@]}" || return 1
+  for (( i = 0; i < ${#groups[@]}; i += 4 )); do
+    check_same_target partition "$device" "${groups[i]}" "${groups[@]:i+1:3}" || return 1
+  done
+  unmount_target "$device" || return 1
+  check_same_disk "${disk_identity[@]}" || return 1
+  # 从大到小删除：删掉逻辑分区后，后面的编号会前移。
+  numbers=$(for (( i = 0; i < ${#groups[@]}; i += 4 )); do echo "${groups[i]##*[!0-9]}"; done | sort -rn)
+  printf 'STATUS 正在删除分区 %s…\n' "${numbers//$'\n'/、}"
+  # shellcheck disable=SC2086
+  sfdisk --delete "$device" $numbers || { fail "删除分区失败。"; return 1; }
+  udevadm settle 2>/dev/null
+  printf 'STATUS 分区已删除。\n'
+}
+
+# 在已用区间之外找第一个放得下的位置（扇区，1 MiB 对齐）。
+# 参数：需要的扇区数、对齐、上限，其后是已用区间 "起点 长度"。
+find_gap() {
+  local need=$1 align=$2 limit=$3 cursor=$2 start size
+  shift 3
+  while read -r start size; do
+    [[ -n $start ]] || continue
+    (( start - cursor >= need )) && break
+    (( start + size > cursor )) && cursor=$(( (start + size + align - 1) / align * align ))
+  done <<< "$(printf '%s\n' "$@" | sort -n)"
+  (( cursor + need <= limit )) || return 1
+  printf '%s\n' "$cursor"
+}
+
+# 按 "编号 字节数 类型" 规划新分区，输出 "编号 起始扇区 扇区数 类型"。
+# 编号 0 表示取最小的空号。任何一个放不下则整体失败。
+plan_partitions() {
+  local dump=$1 sector=$2 sectors=$3 label=$4 line number bytes type need start limit=$3 maximum=128
+  shift 4
+  local -a used=()
+  local -A taken=()
+  while IFS= read -r line; do
+    if [[ $line =~ ^last-lba:\ *([0-9]+) ]]; then limit=$((BASH_REMATCH[1] + 1)); fi
+    [[ $line =~ ([0-9]+)\ :\ start=\ *([0-9]+),\ size=\ *([0-9]+),\ type=([^,]+) ]] || continue
+    [[ $label != dos || ${BASH_REMATCH[4]} != @(5|f|85) ]] || {
+      fail "暂不支持在含扩展分区的磁盘上新建分区。"; return 1;
+    }
+    taken[${BASH_REMATCH[1]}]=1
+    used+=("${BASH_REMATCH[2]} ${BASH_REMATCH[3]}")
+  done <<< "$dump"
+  if [[ $label == dos ]]; then
+    maximum=4
+  elif (( limit == sectors )); then
+    limit=$((sectors - 33))
+  fi
+  # 调用方用 region_from/region_to（扇区）限定在所选的空闲区域内。
+  (( ${region_from:-0} == 0 )) || used+=("0 $region_from")
+  (( ${region_to:-limit} >= limit )) || limit=$region_to
+  while (( $# )); do
+    number=$1 bytes=$2 type=$3; shift 3
+    [[ $number =~ ^[0-9]+$ && $bytes =~ ^[1-9][0-9]*$ && $type =~ ^([0-9A-Fa-f-]+|U|L)$ ]] ||
+      { fail "新分区参数无效。"; return 1; }
+    if (( number == 0 )); then
+      for (( number = 1; number <= maximum; number++ )); do [[ -n ${taken[$number]:-} ]] || break; done
+    fi
+    (( number <= maximum )) && [[ -z ${taken[$number]:-} ]] || {
+      fail "没有可用的分区号（MBR 最多 4 个主分区）。"; return 1;
+    }
+    need=$(( (bytes + sector - 1) / sector ))
+    start=$(find_gap "$need" $((1048576 / sector)) "$limit" "${used[@]}") || {
+      fail "没有足够大的连续空闲空间（需要 $bytes 字节）。"; return 1;
+    }
+    taken[$number]=1
+    used+=("$start $need")
+    printf '%s %s %s %s\n' "$number" "$start" "$need" "$type"
+  done
+}
+
+# 参数：device serial path size sector seq label from to (编号 字节数 类型)...
+# label 仅在磁盘没有分区表时用于新建分区表；from/to 是所选空闲区域的字节范围。
+create_partitions() {
+  local device=$1 label=$7 from=$8 to=$9 dump plan number start count type node
+  local -a disk_identity=("${@:1:6}") requests=("${@:10}")
+  (( EUID == 0 )) || { fail "修改分区表需要管理员授权。"; return 1; }
+  [[ $from =~ ^[0-9]+$ && $to =~ ^[1-9][0-9]*$ ]] || { fail "空闲区域参数无效。"; return 1; }
+  [[ $label == dos || $label == gpt ]] || { fail "分区表类型无效。"; return 1; }
+  check_same_disk "${disk_identity[@]}" || return 1
+  unmount_target "$device" || return 1
+  probe_image "$device"
+  [[ $fs_usage != filesystem || -n $fs_table ]] || {
+    fail "整只磁盘是一个 $fs_type 文件系统（没有分区表）。请改用整盘烧录。"; return 1;
+  }
+  local blank=0 sectors=$((disk_size / disk_sector))
+  if [[ -z $fs_table ]]; then
+    blank=1 dump=
+  else
+    dump=$(LC_ALL=C sfdisk -d -- "$device") || { fail "无法读取分区表。"; return 1; }
+    [[ $dump =~ label:\ *(dos|gpt) ]] || { fail "仅支持 MBR 和 GPT 分区表。"; return 1; }
+    label=${BASH_REMATCH[1]}
+  fi
+  local region_from=$(( (from + disk_sector - 1) / disk_sector )) region_to=$((to / disk_sector))
+  plan=$(plan_partitions "$dump" "$disk_sector" "$sectors" "$label" "${requests[@]}") || return 1
+  check_same_disk "${disk_identity[@]}" || return 1
+  if (( blank )); then
+    printf 'STATUS 正在新建 %s 分区表…\n' "$label"
+    printf 'label: %s\n' "$label" | sfdisk -q "$device" || { fail "新建分区表失败。"; return 1; }
+    udevadm settle 2>/dev/null
+  fi
+  while read -r number start count type; do
+    # 桌面可能在上一步后自动挂载其他分区。
+    unmount_target "$device" || return 1
+    printf 'STATUS 正在新建分区 %s…\n' "$number"
+    # 脚本行中的设备名决定分区号（-N 在空表上会忽略编号）。
+    node=$device
+    [[ $node != *[0-9] ]] || node+=p
+    node+=$number
+    printf '%s : start=%s, size=%s, type=%s\n' "$node" "$start" "$count" "$type" |
+      sfdisk -q --append "$device" || { fail "新建分区 $number 失败。"; return 1; }
+    udevadm settle 2>/dev/null
+    [[ $(<"/sys/class/block/${node#/dev/}/start") == $((start * disk_sector / 512)) ]] 2>/dev/null || {
+      fail "新建后未找到分区：$node"; return 1;
+    }
+    # 原位置残留的旧文件系统会被桌面自动挂载。
+    unmount_target "$node" || return 1
+    wipefs -a -q "$node" || { fail "无法清除 $node 上的旧文件系统标识。"; return 1; }
+  done <<< "$plan"
+  udevadm settle 2>/dev/null
+  printf 'STATUS 分区已新建。\n'
+}
+
+# 把 LC_ALL=C 下 dd status=progress 的输出转换为百分比，其余信息原样转到 stderr。
+report_progress() {
+  local total=$1 chunk line
+  while IFS= read -r -d $'\r' chunk || [[ -n $chunk ]]; do
+    while IFS= read -r line; do
+      if [[ $line =~ ^([0-9]+)\ bytes? ]]; then
+        printf 'PROGRESS %d\n' $((BASH_REMATCH[1] * 100 / total))
+      elif [[ -n $line && ! $line =~ records\ (in|out)$ ]]; then
+        printf '%s\n' "$line" >&2
+      fi
+    done <<< "$chunk"
+  done
+}
+
+write_image() {
+  local image=$1 mode=$2 device=$3 target=$4 expected_serial=$5 expected_path=$6 expected_size=$7
+  local expected_sector=$8 expected_seq=$9 expected_target_size=${10} expected_start=${11} expected_uuid=${12}
+  # 可选：只写镜像中的一个分区（字节）。长度为 0 表示整个文件。
+  local offset=${13:-0} length=${14:-0}
+  local image_size layout source_line source_hash source_after_line target_hash hash_dir
+  local -a disk_identity=("$device" "$expected_serial" "$expected_path" "$expected_size" "$expected_sector" "$expected_seq")
+  local -a target_identity=("$mode" "$device" "$target" "$expected_target_size" "$expected_start" "$expected_uuid")
+  (( EUID == 0 )) || { fail "写入操作需要管理员授权。"; return 1; }
+  trap '' PIPE
+  [[ -f $image && -r $image ]] || { fail "镜像不是可读的普通文件：$image"; return 1; }
+  exec 3< "$image" || { fail "无法打开镜像：$image"; return 1; }
+  image_size=$(stat -Lc '%s' /proc/self/fd/3) || { fail "无法读取镜像大小。"; return 1; }
+  [[ $image_size =~ ^[0-9]+$ && $image_size -gt 0 ]] || {
+    fail "镜像为空或大小无效。"; return 1;
+  }
+  check_same_disk "${disk_identity[@]}" || return 1
+  check_same_target "${target_identity[@]}" || return 1
+  [[ $offset =~ ^[0-9]+$ && $length =~ ^[0-9]+$ ]] || { fail "镜像分区参数无效。"; return 1; }
+  if (( length > 0 )); then
+    [[ $mode == partition ]] || { fail "只有分区模式可以选取镜像中的分区。"; return 1; }
+    layout=$(describe_image /proc/self/fd/3) || return 1
+    [[ $layout == $'IMAGE\ttable\t'* && $layout == *$'\t'"$offset"$'\t'"$length"$'\t'* ]] &&
+      (( offset + length <= image_size )) || {
+      fail "所选镜像分区不存在或超出镜像末尾。"; return 1;
+    }
+    image_size=$length
+  else
+    (( offset == 0 )) || { fail "镜像分区参数无效。"; return 1; }
+    if [[ $mode == partition ]]; then check_filesystem_image /proc/self/fd/3 || return 1; fi
+  fi
+  (( image_size <= target_size && image_size % disk_sector == 0 )) || {
+    fail "镜像大于目标，或镜像大小未按目标逻辑扇区对齐。"; return 1;
+  }
+  # 待写入的数据；此后 image_size 即写入长度。
+  source_data() {
+    dd if=/proc/self/fd/3 bs=4M iflag=skip_bytes,count_bytes,fullblock \
+      skip="$offset" count="$image_size" status=none
+  }
+
+  printf 'STATUS 正在计算源镜像 SHA-256…\n'
+  source_line=$(source_data | sha256sum) || { fail "计算源镜像哈希失败。"; return 1; }
+  source_hash=${source_line%% *}
+  check_same_disk "${disk_identity[@]}" || return 1
+  check_same_target "${target_identity[@]}" || return 1
+  unmount_target "$target" || return 1
+
+  # 写入和回读期间一直持有可写描述符：关闭它会触发 udev 重新扫描，
+  # 桌面随即自动挂载并改动数据，导致校验失败。
+  exec 4<> "$target" || { fail "无法打开目标：$target"; return 1; }
+  check_same_disk "${disk_identity[@]}" || return 1
+  check_same_target "${target_identity[@]}" || return 1
+  check_unmounted "$target" || return 1
+
+  printf 'STATUS 正在写入，请勿拔出 U 盘…\n'
+  # 必须用已打开的描述符 4 作为标准输出，不能让 dd 另行打开目标。
+  if ! source_data | LC_ALL=C dd bs=4M iflag=fullblock oflag=direct conv=fsync status=progress 2>&1 >&4 |
+      report_progress "$image_size"; then
+    fail "写入或同步失败；U 盘内容可能不完整。"
+    return 1
+  fi
+  check_same_disk "${disk_identity[@]}" || return 1
+  check_same_target "${target_identity[@]}" || return 1
+
+  printf 'STATUS 正在回读校验，请勿拔出 U 盘…\n'
+  hash_dir=$(mktemp -d) || { fail "无法创建临时目录。"; return 1; }
+  if ! { LC_ALL=C dd if="$target" bs=4M iflag=direct,count_bytes count="$image_size" status=progress 2>&5 |
+         sha256sum > "$hash_dir/target"; } 5>&1 | report_progress "$image_size"; then
+    rm -f -- "$hash_dir/target"; rmdir -- "$hash_dir"
+    fail "直接回读失败；无法确认烧录结果。"
+    return 1
+  fi
+  target_hash=$(<"$hash_dir/target")
+  rm -f -- "$hash_dir/target"; rmdir -- "$hash_dir"
+  source_after_line=$(source_data | sha256sum) || { fail "重新检查源镜像失败。"; return 1; }
+  [[ ${source_after_line%% *} == "$source_hash" ]] || {
+    fail "写入期间源镜像发生变化，结果不可信。"; return 1;
+  }
+  [[ ${target_hash%% *} == "$source_hash" ]] || {
+    fail "回读 SHA-256 与源镜像不一致；请勿使用此 U 盘。"; return 1;
+  }
+  check_same_disk "${disk_identity[@]}" || return 1
+  check_same_target "${target_identity[@]}" || return 1
+  exec 4>&-
+  printf 'SHA-256: %s\n' "$source_hash"
+}
+
+# 一次写入多个分区，分区号与镜像一一对应。全部检查并卸载成功后才开始写。
+write_multi() {
+  local image=$1 device=$2 layout image_size number i seen=' '
+  local -a disk_identity=("${@:2:6}") groups=("${@:8}")
+  local serial=$3 path=$4 size=$5 sector=$6 seq=$7
+  (( EUID == 0 )) || { fail "写入操作需要管理员授权。"; return 1; }
+  [[ -f $image && -r $image ]] || { fail "镜像不是可读的普通文件：$image"; return 1; }
+  image_size=$(stat -Lc '%s' -- "$image") || { fail "无法读取镜像大小。"; return 1; }
+  layout=$(describe_image "$image") || return 1
+  [[ $layout == $'IMAGE\ttable\t'* ]] || { fail "镜像中没有分区表。"; return 1; }
+  check_same_disk "${disk_identity[@]}" || return 1
+  # 每组：target targetSize start uuid offset length
+  for (( i = 0; i < ${#groups[@]}; i += 6 )); do
+    local target=${groups[i]} room=${groups[i+1]} offset=${groups[i+4]} length=${groups[i+5]}
+    check_same_target partition "$device" "$target" "$room" "${groups[i+2]}" "${groups[i+3]}" || return 1
+    [[ $seen != *" $target "* ]] || { fail "目标分区重复：$target"; return 1; }
+    seen+="$target "
+    number=${target##*[!0-9]}
+    [[ $offset =~ ^[0-9]+$ && $length =~ ^[0-9]+$ &&
+       $layout == *$'\nPART\t'"$number"$'\t'"$offset"$'\t'"$length"$'\t'* ]] || {
+      fail "镜像中没有与 $target 对应的分区。"; return 1;
+    }
+    (( length > 0 && offset + length <= image_size && length <= room && length % disk_sector == 0 )) || {
+      fail "镜像分区 $number 超出镜像末尾、大于目标或未按扇区对齐，未写入任何数据。"; return 1;
+    }
+  done
+  for (( i = 0; i < ${#groups[@]}; i += 6 )); do
+    unmount_target "${groups[i]}" || return 1
+  done
+  local count=$(( ${#groups[@]} / 6 ))
+  for (( i = 0; i < ${#groups[@]}; i += 6 )); do
+    printf 'STATUS 第 %d/%d 个分区：%s\n' $((i / 6 + 1)) "$count" "${groups[i]}"
+    write_image "$image" partition "$device" "${groups[i]}" "$serial" "$path" "$size" "$sector" "$seq" \
+      "${groups[@]:i+1:5}" || return 1
+  done
+}
+
+# 管理员部分：只读设备。镜像数据走 stdout，状态和进度走 stderr。
+read_device() {
+  local mode=$1 device=$2 target=$3 expected_serial=$4 expected_path=$5 expected_size=$6
+  local expected_sector=$7 expected_seq=$8 expected_target_size=$9 expected_start=${10} expected_uuid=${11}
+  # 可选：整盘只读前面这么多字节（到最后一个分区末尾）。0 表示全部。
+  local length=${12:-0} hash_dir hash amount
+  local -a disk_identity=("$device" "$expected_serial" "$expected_path" "$expected_size" "$expected_sector" "$expected_seq")
+  local -a target_identity=("$mode" "$device" "$target" "$expected_target_size" "$expected_start" "$expected_uuid")
+  (( EUID == 0 )) || { fail "读取设备需要管理员授权。"; return 1; }
+  exec 6>&1 1>&2
+  check_same_disk "${disk_identity[@]}" || return 1
+  check_same_target "${target_identity[@]}" || return 1
+  unmount_target "$target" || return 1
+  check_same_disk "${disk_identity[@]}" || return 1
+  check_same_target "${target_identity[@]}" || return 1
+  amount=$target_size
+  if (( length > 0 )); then
+    [[ $mode == disk && $length -le $target_size && $length == "$(partitions_end "$device")" ]] || {
+      fail "分区布局与界面显示的不一致，停止读取。"; return 1;
+    }
+    amount=$length
+  fi
+
+  printf 'STATUS 正在读取，请勿拔出 U 盘…\n'
+  hash_dir=$(mktemp -d) || { fail "无法创建临时目录。"; return 1; }
+  if ! { { LC_ALL=C dd if="$target" bs=4M iflag=direct,count_bytes count="$amount" status=progress 2>&5 |
+           tee /dev/fd/7 >&6; } 7>&1 | sha256sum > "$hash_dir/target"; } 5>&1 |
+       report_progress "$amount"; then
+    rm -f -- "$hash_dir/target"; rmdir -- "$hash_dir"
+    fail "读取设备或写入镜像文件失败。"
+    return 1
+  fi
+  hash=$(<"$hash_dir/target")
+  rm -f -- "$hash_dir/target"; rmdir -- "$hash_dir"
+  check_same_disk "${disk_identity[@]}" || return 1
+  check_same_target "${target_identity[@]}" || return 1
+  check_unmounted "$target" || return 1
+  printf 'READ-SHA-256: %s\n' "${hash%% *}"
+}
+
+# 管理员部分：按原位置读出多个分区。输出依次为分区表区域和各分区，其余位置填零。
+read_multi() {
+  local device=$1 i header position begin total=0 hash_dir hash order
+  local -a disk_identity=("${@:1:6}") groups=("${@:7}")
+  (( EUID == 0 )) || { fail "读取设备需要管理员授权。"; return 1; }
+  exec 6>&1 1>&2
+  check_same_disk "${disk_identity[@]}" || return 1
+  [[ $disk_sector == 512 ]] || { fail "暂不支持读取 4K 扇区盘的多个分区。"; return 1; }
+  # 每组：target targetSize start uuid
+  for (( i = 0; i < ${#groups[@]}; i += 4 )); do
+    check_same_target partition "$device" "${groups[i]}" "${groups[@]:i+1:3}" || return 1
+    [[ $(lsblk -dnro PTTYPE -- "${groups[i]}") != dos || ${groups[i]##*[!0-9]} -le 4 ]] || {
+      fail "暂不支持逻辑分区，请单独读取：${groups[i]}"; return 1;
+    }
+  done
+  for (( i = 0; i < ${#groups[@]}; i += 4 )); do
+    unmount_target "${groups[i]}" || return 1
+  done
+  check_same_disk "${disk_identity[@]}" || return 1
+  header=$(partitions_begin "$device")
+  # 按起始扇区排序，每行：start size
+  order=$(for (( i = 0; i < ${#groups[@]}; i += 4 )); do
+    printf '%s %s\n' "${groups[i+2]}" "${groups[i+1]}"
+  done | sort -n)
+  position=$header
+  while read -r begin total; do
+    (( header > 0 && begin * 512 >= position )) || { fail "分区布局异常，停止读取。"; return 1; }
+    position=$((begin * 512 + total))
+  done <<< "$order"
+  total=$position
+
+  stream() {
+    local begin length position=$header
+    dd if="$device" bs=4M iflag=direct,count_bytes,fullblock count="$header" status=none || return 1
+    while read -r begin length; do
+      head -c $((begin * 512 - position)) /dev/zero &&
+        dd if="$device" bs=4M iflag=direct,skip_bytes,count_bytes,fullblock \
+          skip=$((begin * 512)) count="$length" status=none || return 1
+      position=$((begin * 512 + length))
+    done <<< "$order"
+  }
+
+  printf 'STATUS 正在读取，请勿拔出 U 盘…\n'
+  hash_dir=$(mktemp -d) || { fail "无法创建临时目录。"; return 1; }
+  if ! { { stream | LC_ALL=C dd bs=4M iflag=fullblock status=progress 2>&5 |
+           tee /dev/fd/7 >&6; } 7>&1 | sha256sum > "$hash_dir/target"; } 5>&1 |
+       report_progress "$total"; then
+    rm -f -- "$hash_dir/target"; rmdir -- "$hash_dir"
+    fail "读取设备或写入镜像文件失败。"
+    return 1
+  fi
+  hash=$(<"$hash_dir/target")
+  rm -f -- "$hash_dir/target"; rmdir -- "$hash_dir"
+  check_same_disk "${disk_identity[@]}" || return 1
+  for (( i = 0; i < ${#groups[@]}; i += 4 )); do
+    check_same_target partition "$device" "${groups[i]}" "${groups[@]:i+1:3}" || return 1
+    check_unmounted "${groups[i]}" || return 1
+  done
+  printf 'READ-SHA-256: %s\n' "${hash%% *}"
+}
+
+# 整盘上第一个分区的起始位置（字节），即分区表和引导代码所占区域。
+partitions_begin() {
+  local name=${1#/dev/} part begin=0 current
+  for part in "/sys/class/block/$name/$name"*; do
+    [[ -r $part/start ]] || continue
+    current=$(( $(<"$part/start") * 512 ))
+    (( begin == 0 || current < begin )) && begin=$current
+  done
+  printf '%s\n' "$begin"
+}
+
+# 整盘上最后一个分区的结束位置（字节）。扩展分区容器在 sysfs 中只占 2 个扇区。
+partitions_end() {
+  local name=${1#/dev/} part end=0 current
+  for part in "/sys/class/block/$name/$name"*; do
+    [[ -r $part/start && -r $part/size ]] || continue
+    current=$(( ($(<"$part/start") + $(<"$part/size")) * 512 ))
+    (( current > end )) && end=$current
+  done
+  printf '%s\n' "$end"
+}
+
+# 裁剪或只含部分分区的镜像需要重写分区表：GPT 按新大小重建盘尾备份表，
+# 给出分区号列表时只保留这些分区。保留标识、名称、属性和引导代码。
+rebuild_table() {
+  local image=$1 full_size=$2 length=$3 sector=$4 numbers=${5:-} dump boot new_size=$3 gpt=0
+  [[ $(dd if="$image" bs=1 skip="$sector" count=8 status=none | tr -d '\0') != "EFI PART" ]] || gpt=1
+  (( gpt )) || [[ -n $numbers ]] || return 0
+  [[ $sector == 512 ]] || { fail "暂不支持裁剪 4K 扇区的 GPT 盘，请取消“去掉末尾空闲”。"; return 1; }
+  printf 'STATUS 正在调整分区表…\n'
+  # 临时扩回原大小（稀疏文件），让 sfdisk 识别原分区表。
+  truncate -s "$full_size" -- "$image" && dump=$(LC_ALL=C sfdisk -d -- "$image" 2>/dev/null) ||
+    { fail "无法读取分区表（保存位置须支持大文件）。"; return 1; }
+  if (( gpt )); then
+    [[ $dump == *'label: gpt'* ]] || { fail "无法读取 GPT 分区表。"; return 1; }
+    # 末尾留出备份分区表，并对齐到 1 MiB。
+    new_size=$(( (length + 33 * 512 + 1048575) / 1048576 * 1048576 ))
+  fi
+  if [[ -n $numbers ]]; then
+    dump=$(printf '%s\n' "$dump" | awk -v keep=" $numbers " '
+      match($0, /[0-9]+ : start=/) {
+        number = substr($0, RSTART) + 0
+        if (!index(keep, " " number " ")) next
+      }
+      { print }')
+  fi
+  boot=$(mktemp) || return 1
+  if ! { head -c 440 -- "$image" > "$boot" &&
+         truncate -s "$length" -- "$image" && truncate -s "$new_size" -- "$image" &&
+         printf '%s\n' "$dump" | sed '/^last-lba:/d; /^device:/d' |
+           sfdisk -q --wipe never --wipe-partitions never -- "$image" >/dev/null 2>&1 &&
+         dd if="$boot" of="$image" conv=notrunc status=none; }; then
+    rm -f -- "$boot"; fail "重建分区表失败。"; return 1
+  fi
+  rm -f -- "$boot"
+}
+
+# 普通用户部分：以用户身份创建镜像文件，完整成功后才改为目标文件名。
+# 其后的参数原样交给提权的读取命令；rebuild_size 为 0 表示不改分区表。
+save_file() {
+  local output=$1 needed=$2 length=$3 rebuild_size=$4 sector=$5 numbers=$6
+  local directory available expected actual status
+  shift 6
+  (( EUID != 0 )) || { fail "请以普通桌面用户运行。"; return 1; }
+  trap '' PIPE
+  [[ ${output,,} == *.img && ( ! -e $output || -f $output ) ]] || {
+    fail "保存目标必须是 .img 普通文件：$output"; return 1;
+  }
+  directory=$(dirname -- "$output")
+  available=$(df -B1 --output=avail -- "$directory" | tail -n 1) || {
+    fail "无法查询剩余空间：$directory"; return 1;
+  }
+  (( available >= needed )) || {
+    fail "空间不足：需要 $needed 字节，$directory 仅剩 ${available// /} 字节。"; return 1;
+  }
+  part_file=$(mktemp -- "$output.XXXXXX.part") || { fail "无法在 $directory 创建文件。"; return 1; }
+  log_file=$(mktemp) || { rm -f -- "$part_file"; fail "无法创建临时文件。"; return 1; }
+  trap 'rm -f -- "$part_file" "$log_file" "$log_file.status"' EXIT
+
+  # 数据经稀疏写入，全零区域（未选中的分区位置）不占磁盘空间。
+  exec 5>&1
+  { pkexec /bin/bash "$(readlink -f -- "${BASH_SOURCE[0]}")" "$@" 2>&1 >&3 | tee "$log_file" >&5
+    printf '%s\n' "${PIPESTATUS[0]}" > "$log_file.status"; } 3>&1 |
+    dd of="$part_file" bs=64K iflag=fullblock conv=sparse status=none
+  status=$?
+  exec 5>&-
+  (( status == 0 )) && [[ $(<"$log_file.status") == 0 ]] || { fail "读取未完成，未生成镜像文件。"; return 1; }
+  expected=$(awk '/^READ-SHA-256: / {print $2}' "$log_file")
+
+  printf 'STATUS 正在校验镜像文件…\n'
+  sync -- "$part_file" || { fail "镜像文件同步失败。"; return 1; }
+  actual=$(sha256sum < "$part_file") || { fail "无法读取镜像文件。"; return 1; }
+  [[ -n $expected && ${actual%% *} == "$expected" &&
+     $(stat -c '%s' -- "$part_file") == "$length" ]] || {
+    fail "镜像文件与读取的数据不一致。"; return 1;
+  }
+  if (( rebuild_size > 0 )); then
+    rebuild_table "$part_file" "$rebuild_size" "$length" "$sector" "$numbers" || return 1
+    sync -- "$part_file" && expected=$(sha256sum < "$part_file") || { fail "无法读取镜像文件。"; return 1; }
+    expected=${expected%% *}
+  fi
+  mv -fT -- "$part_file" "$output" || { fail "无法保存为 $output"; return 1; }
+  printf 'SHA-256: %s\n' "$expected"
+}
+
+save_image() {
+  local output=$1 length=${10} rebuild=0 sector=$8
+  # 整盘裁剪时长度非 0，需要按原盘大小读取分区表再重建。
+  if (( ${13:-0} > 0 )); then rebuild=${10} length=${13}; fi
+  shift
+  save_file "$output" "$length" "$length" "$rebuild" "$sector" '' --read "$@"
+}
+
+# 参数：output device serial path size sector seq (target targetSize start uuid)...
+save_multi() {
+  local output=$1 device=$2 size=$5 sector=$6 i end length=0 needed numbers=
+  shift
+  local -a groups=("${@:7}")
+  needed=$(partitions_begin "$device")
+  for (( i = 0; i < ${#groups[@]}; i += 4 )); do
+    end=$(( groups[i+2] * 512 + groups[i+1] ))
+    (( end > length )) && length=$end
+    needed=$(( needed + groups[i+1] ))
+    numbers+="${numbers:+ }${groups[i]##*[!0-9]}"
+  done
+  save_file "$output" "$needed" "$length" "$size" "$sector" "$numbers" --read-multi "$@"
+}
+
+# 界面显示用的信息。lsblk -P 会转义引号和控制字符，因此可逐项提取，不使用 eval。
+print_info() {
+  local target=$1 name=${1#/dev/} line key value start=0
+  line=$(lsblk -dnPo FSTYPE,FSVER,LABEL,UUID,PARTTYPE,PARTTYPENAME,PTTYPE -- "$target") || return 1
+  printf 'INFO\t%s' "$target"
+  for key in FSTYPE FSVER LABEL UUID PARTTYPE PARTTYPENAME PTTYPE; do
+    value=
+    if [[ $line =~ (^|\ )$key=\"([^\"]*)\" ]]; then printf -v value '%b' "${BASH_REMATCH[2]}"; fi
+    printf '\t%s' "${value//[$'\t\n']/ }"
+  done
+  # sysfs 中的起始位置固定以 512 字节为单位；整盘没有该文件。
+  if [[ -r /sys/class/block/$name/start ]]; then start=$(<"/sys/class/block/$name/start"); fi
+  printf '\t%s\n' "$start"
+}
+
+print_target() {
+  local mode=$1 device=$2 target=$3 mounts
+  inspect_target "$mode" "$device" "$target" || return 1
+  mounts=$(mounts_of "$target") || { fail "无法检查挂载状态：$target"; return 1; }
+  mounts=${mounts//$'\t'/ }
+  printf 'TARGET\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$target" "$device" "$disk_serial" "$disk_path" "$disk_size" "$disk_sector" "$disk_seq" \
+    "$target_size" "$target_start" "$target_uuid" "$disk_model" "${mounts//$'\n'/, }"
+  print_info "$target"
+}
+
+# 列出每个可用 USB 整盘及其分区；不可用的磁盘原因写到 stderr。
+list_targets() {
+  local names name type device partitions
+  names=$(lsblk -dnro NAME,TYPE) || { fail "无法枚举磁盘。"; return 1; }
+  while read -r name type; do
+    [[ $type == disk && $name =~ ^[a-zA-Z0-9._-]+$ ]] || continue
+    device=/dev/$name
+    [[ $(lsblk -dnro TRAN -- "$device") == usb ]] || continue
+    inspect_disk "$device" || continue
+    print_target disk "$device" "$device" || continue
+    partitions=$(lsblk -nro NAME,TYPE -- "$device") || { fail "无法枚举 $device 的分区。"; continue; }
+    while read -r name type; do
+      [[ $type == part && $name =~ ^[a-zA-Z0-9._-]+$ ]] || continue
+      # 扩展分区只是逻辑分区的容器，不能作为读写目标。
+      [[ $(lsblk -dnro PARTTYPE -- "/dev/$name") != @(0x5|0xf|0x85) ]] || continue
+      print_target partition "$device" "/dev/$name"
+    done <<< "$partitions"
+  done <<< "$names"
+}
+
+main() {
+  case ${1:-} in
+    --list)
+      [[ $# -eq 1 ]] || { fail "内部查询参数不完整。"; return 1; }
+      check_commands lsblk readlink || return 1
+      list_targets
+      ;;
+    --image)
+      [[ $# -eq 2 ]] || { fail "内部查询参数不完整。"; return 1; }
+      check_commands blkid sfdisk stat || return 1
+      describe_image "$2"
+      ;;
+    --volume)
+      [[ $# -ge 5 ]] || { fail "内部挂载参数不完整。"; return 1; }
+      check_commands lsblk readlink udisksctl || return 1
+      shift
+      volume_action "$@"
+      ;;
+    --eject)
+      [[ $# -eq 3 ]] || { fail "内部弹出参数不完整。"; return 1; }
+      check_commands lsblk readlink udisksctl sync || return 1
+      shift
+      eject_disk "$@"
+      ;;
+    --delete)
+      (( $# >= 11 && ($# - 7) % 4 == 0 )) || { fail "内部删除参数不完整。"; return 1; }
+      check_commands lsblk readlink sfdisk umount sort || return 1
+      shift
+      delete_partitions "$@"
+      ;;
+    --create)
+      (( $# >= 13 && ($# - 10) % 3 == 0 )) || { fail "内部新建参数不完整。"; return 1; }
+      check_commands lsblk blkid readlink sfdisk wipefs umount sort || return 1
+      shift
+      create_partitions "$@"
+      ;;
+    --write)
+      [[ $# -eq 15 ]] || { fail "内部写入参数不完整。"; return 1; }
+      check_commands lsblk blkid sfdisk readlink stat dd sha256sum umount sort mktemp || return 1
+      shift
+      write_image "$@"
+      ;;
+    --write-multi)
+      (( $# >= 14 && ($# - 8) % 6 == 0 )) || { fail "内部写入参数不完整。"; return 1; }
+      check_commands lsblk blkid sfdisk readlink stat dd sha256sum umount sort mktemp || return 1
+      shift
+      write_multi "$@"
+      ;;
+    --save)
+      [[ $# -eq 14 ]] || { fail "内部读取参数不完整。"; return 1; }
+      check_commands pkexec readlink dirname df tail tee awk sync sha256sum stat mktemp mv sfdisk truncate dd head sed tr || return 1
+      shift
+      save_image "$@"
+      ;;
+    --save-multi)
+      (( $# >= 12 && ($# - 8) % 4 == 0 )) || { fail "内部读取参数不完整。"; return 1; }
+      check_commands pkexec readlink dirname df tail tee awk sync sha256sum stat mktemp mv sfdisk truncate dd head sed tr || return 1
+      shift
+      save_multi "$@"
+      ;;
+    --read-multi)
+      (( $# >= 11 && ($# - 7) % 4 == 0 )) || { fail "内部读取参数不完整。"; return 1; }
+      check_commands lsblk readlink dd head tee sha256sum umount sort mktemp || return 1
+      shift
+      read_multi "$@"
+      ;;
+    --read)
+      [[ $# -eq 13 ]] || { fail "内部读取参数不完整。"; return 1; }
+      check_commands lsblk readlink dd tee sha256sum umount sort mktemp || return 1
+      shift
+      read_device "$@"
+      ;;
+    '')
+      (( EUID != 0 )) || { fail "请以普通桌面用户运行，写盘时会请求管理员授权。"; return 1; }
+      check_commands wish pkexec lsblk blkid || {
+        fail "请安装 Tk（软件包通常名为 tk）、polkit 和 util-linux。"; return 1;
+      }
+      exec wish -encoding utf-8 "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/gui.tcl"
+      ;;
+    *) fail "此工具不接受命令行参数。"; return 1 ;;
+  esac
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
+fi
+__IMG_WRITER_EOF__
+bash "$work/img-writer.sh"; exit
