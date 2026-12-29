@@ -66,16 +66,26 @@ cp "$SOURCE_ROOT/bin/mount.util-linux" "$STAGE/bin/mount"
 cp "$SOURCE_ROOT/bin/sleep.coreutils" "$STAGE/bin/sleep"
 cp "$SOURCE_ROOT/usr/sbin/findfs" "$STAGE/sbin/findfs"
 if [ -n "$INSTALLER_SCRIPT" ]; then
-  if [ ! -x "$SOURCE_ROOT/sbin/e2fsck" ]; then
+  if ! chroot "$SOURCE_ROOT" /bin/sh -c 'test -x /sbin/e2fsck'; then
     printf 'Required Wind River file missing: %s\n' "$SOURCE_ROOT/sbin/e2fsck" >&2
     exit 1
   fi
-  if [ ! -x "$SOURCE_ROOT/usr/sbin/chroot" ]; then
+  if ! chroot "$SOURCE_ROOT" /bin/sh -c 'test -x /usr/sbin/chroot'; then
     printf 'Required Wind River file missing: %s\n' "$SOURCE_ROOT/usr/sbin/chroot" >&2
     exit 1
   fi
-  cp "$SOURCE_ROOT/sbin/e2fsck" "$STAGE/sbin/e2fsck"
-  cp "$SOURCE_ROOT/usr/sbin/chroot" "$STAGE/sbin/chroot"
+  chroot "$SOURCE_ROOT" /bin/cat /sbin/e2fsck > "$STAGE/sbin/e2fsck"
+  chroot "$SOURCE_ROOT" /bin/cat /sbin/dumpe2fs > "$STAGE/sbin/dumpe2fs"
+  chroot "$SOURCE_ROOT" /bin/cat /usr/sbin/chroot > "$STAGE/sbin/chroot"
+  chmod 0755 "$STAGE/sbin/e2fsck" "$STAGE/sbin/dumpe2fs" "$STAGE/sbin/chroot"
+  for command in '[' printf cp mkdir umount; do
+    case "$command" in
+      '['|printf) source_command="/usr/bin/$command" ;;
+      *) source_command="/bin/$command" ;;
+    esac
+    chroot "$SOURCE_ROOT" /bin/cat "$source_command" > "$STAGE/bin/$command"
+    chmod 0755 "$STAGE/bin/$command"
+  done
 fi
 cp "$INIT_SCRIPT" "$STAGE/init"
 chmod 0755 "$STAGE/init"

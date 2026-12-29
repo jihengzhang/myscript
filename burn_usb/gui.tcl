@@ -5,6 +5,10 @@ encoding system utf-8
 # 选文件时并不写盘（读取前另有确认），把文件框的“Save”改为“Select”，避免误以为会覆盖。
 namespace eval ::tk { ::msgcat::mcset [::msgcat::mclocale] "&Save" "&Select" }
 set backend [file join [file dirname [file normalize [info script]]] img-writer.sh]
+set toolDir [file dirname $backend]
+set gluDir [file join $toolDir GLU_DCU_OS]
+if {![file isdirectory $gluDir]} { set gluDir [file normalize [file join $toolDir .. GLU_DCU_OS]] }
+set installerBuilder [file join $gluDir EFI build-install-image.sh]
 
 set mode disk
 set imagePath ""
@@ -80,10 +84,12 @@ ttk::progressbar .f.progress -maximum 100 -variable percent
 text .f.log -height 5 -width 76 -wrap word -state disabled -relief solid -borderwidth 1
 
 ttk::frame .f.buttons
+ttk::button .f.buttons.build -text "构建 GLU 安装镜像…" -command buildInstaller
 ttk::button .f.buttons.read -text "读取" -command startRead
 ttk::button .f.buttons.start -text "烧录" -command start
 ttk::button .f.buttons.close -text "关闭" -command closeWindow
 pack .f.buttons.close .f.buttons.start .f.buttons.read -side right -padx {8 0}
+pack .f.buttons.build -side left
 
 grid .f.deviceLabel -row 0 -column 0 -sticky w
 grid .f.about -row 0 -column 1 -sticky ew -padx {8 0} -pady {0 6}
@@ -1121,6 +1127,7 @@ proc showAbout {} {
 • 把整盘或分区读取为 .img
 • 查看 U 盘和镜像的分区信息
 • 挂载、卸载、删除和新建分区
+• 从指定 GLU R6 原始镜像构建安装测试镜像
 
 用法
 1. 选择 U 盘和镜像文件。
@@ -1137,11 +1144,45 @@ proc alert {message} {
 proc setBusy {value} {
     set ::busy $value
     set state [expr {$value ? "disabled" : "!disabled"}]
-    foreach widget {.f.refresh .f.choose .f.mode.disk .f.mode.partition .f.trim .f.buttons.read .f.buttons.close .f.device} {
+    foreach widget {.f.refresh .f.choose .f.mode.disk .f.mode.partition .f.trim .f.buttons.build .f.buttons.read .f.buttons.close .f.device} {
         $widget state $state
     }
     updateStartButton
     updateVolumeButtons
+}
+
+proc buildInstaller {} {
+    if {![imageUsable]} return
+    if {![file isfile $::installerBuilder]} {
+        alert "缺少 GLU 安装镜像构建脚本，请使用完整安装包。"
+        return
+    }
+    set source $::imagePath
+    set output [tk_getSaveFile -parent . -title "保存新的 GLU 安装镜像（不能覆盖已有文件）" \
+        -initialdir [file dirname $source] -initialfile "[file rootname [file tail $source]]_install.img" \
+        -defaultextension .img -confirmoverwrite 0 \
+        -filetypes {{{IMG 镜像} {.img .IMG}} {{所有文件} *}}]
+    if {$output eq ""} return
+    set output [file normalize $output]
+    if {[file exists $output] || ![file isdirectory [file dirname $output]]} {
+        alert "输出文件已存在或目录不可用；请指定新的文件名。"
+        return
+    }
+    set display [tk_messageBox -parent . -type yesnocancel -default yes -icon question \
+        -title "显示配置" -message "是否使用已测试的单屏 fbdev 配置？" \
+        -detail "选择“是”会在副本中备份并修改 Xorg 配置，不强制分辨率；选择“否”保留原配置。"]
+    if {$display eq "cancel"} return
+    set config [expr {$display eq "yes" ? "fbdev" : "original"}]
+    set answer [tk_messageBox -parent . -type yesno -default no -icon warning \
+        -title "构建 GLU 安装测试镜像" \
+        -message "仅支持已验证的 GLU5332266-5-CF5332268-5R6 原始镜像。" \
+        -detail "来源：$source\n输出：$output\n\n需要管理员授权、约 4 GiB 空间及支持硬链接的输出文件系统（建议本地 ext4）。原文件不会修改，不会直接写入 U 盘。用安装盘安装时会清空所选目标磁盘。继续？"]
+    if {$answer ne "yes"} return
+    setBusy 1
+    logLine "开始构建 GLU 安装测试镜像：$output"
+    set command [list pkexec /bin/bash $::installerBuilder $source $output $config]
+    runBackend $command {} "GLU 安装测试镜像已生成。" \
+        "输出：$output\n请先在隔离环境验证；安装会清空目标磁盘。" "构建失败，请查看日志。" {} {}
 }
 
 proc missingTarget {} {
@@ -1393,6 +1434,7 @@ proc ejectDisk {disk serial} {
 proc runBackend {command item success successDetail failure {extra {}} {keys {serial path size sector seq targetSize start uuid}}} {
     # 写入成功后自动弹出；读取不弹出。
     set ::ejectTarget {}
+    set ::isBuild [expr {[lsearch -exact $command $::installerBuilder] >= 0}]
     if {[lsearch -regexp $command {^--write(-multi)?$}] >= 0} {
         set ::ejectTarget [list [dict get $item disk] [dict get $item serial]]
     }
@@ -1442,7 +1484,7 @@ proc readBackend {channel success successDetail failure} {
         if {[llength $::ejectTarget]} {
             lassign [ejectDisk {*}$::ejectTarget] successDetail icon
         }
-        set ::statusText "完成：校验通过"
+        set ::statusText [expr {$::isBuild ? "完成：已生成镜像" : "完成：校验通过"}]
         tk_messageBox -parent . -icon $icon -title "完成" -message $success -detail $successDetail
     } else {
         if {$failed} { logLine $reason }

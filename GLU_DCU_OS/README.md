@@ -80,7 +80,7 @@ x86-64 UEFI
 - `EFI/embedded-grub.cfg`：EFI 程序内嵌的 stub，搜索并载入 EFI 分区上的外部菜单。
 - `EFI/BOOT/grub.cfg`：实际启动菜单；同目录的 `BOOTX64.EFI` 和该菜单就是写入 ESP 的文件。
 - `EFI/src/grub-2.12/grub-2.12.tar.xz`、`.sig`、`gnu-keyring.gpg`：可随项目归档的上游 GRUB 源码包及其签名材料。源码包 SHA-256 为 `f3c97391f7c4eaa677a78e090c7e97e6dc47b16f655f04683ebd37bef7fe0faa`。`EFI/.build/grub-2.12/` 是从该归档解出的临时源码/构建工作区，不是唯一源码副本。
-- `EFI/build-efi.sh` 只构建 `BOOTX64.EFI`；`EFI/build-initramfs.sh` 需要匹配的 Wind River 根文件系统。`EFI/build-install-initramfs.sh` 为 GLU 启动菜单生成独立安装 initramfs；其中的 `EFI/install-to-local-disk.sh` 负责目标盘检查、分区、文件复制、fstab/GRUB UUID 更新和 EFI 文件部署。该安装流程目前只完成静态脚本、GRUB 菜单和扇区布局检查，尚未构建 installer initramfs，也未在 WR6 实机或 64GB 目标盘上执行。
+- `EFI/build-efi.sh` 只构建 `BOOTX64.EFI`；`EFI/build-initramfs.sh` 需要匹配的 Wind River 根文件系统。`EFI/build-install-initramfs.sh` 为 GLU 启动菜单生成独立安装 initramfs；其中的 `EFI/install-to-local-disk.sh` 负责目标盘检查、分区、文件复制、fstab/GRUB UUID 更新和 EFI 文件部署。安装流程已在独立 QEMU 虚拟盘测试，尚未在实体目标盘执行。
 
 通用 EFI 菜单提供正常启动、vendor mode 和串口调试入口；两份 GLU 专用菜单模板另增加“安装到本地磁盘”入口。EFI loader 内置 `efi_gop`、`efi_uga`、`video`、`video_fb`、`all_video` 与 `videoinfo`，并在启动菜单前加载视频驱动，以便查询 UEFI GOP 提供的模式。原系统的 ext3 根分区与 `/usr/g` 不包含在 EFI 目录中，也不会被 EFI 构建脚本复制或格式化。
 
@@ -307,7 +307,7 @@ sudo -A mount -o ro,noload "${LOOP}p1" "$SOURCE_ROOT"
 sudo -A mount -o ro,noload "${LOOP}p2" "$SOURCE_ROOT/usr/g"
 ```
 
-只有两个 `e2fsck -fn` 都报告干净、返回成功时才继续。若检查发现错误或待恢复日志，不要对原镜像自动修复；先复制镜像，在副本上卸载后人工评估并修复，再重新只读挂载。使用现有 USB 时也要确保源盘已正常关机，并对未挂载的 root 与 `/usr/g` 分区做同样的离线检查。安装 initramfs 会再次检查，并在任何源分区不干净时拒绝安装。
+只有两个 `e2fsck -fn` 都报告干净、返回成功，且 `dumpe2fs -h` 的文件系统特性中**没有** `needs_recovery` 时才继续。`e2fsck -fn` 跳过日志恢复时即使返回 0，也不表示日志干净。若检查发现错误或待恢复日志，不要对原镜像自动修复；先复制镜像，在副本上卸载后人工评估并修复，再重新只读挂载。使用现有 USB 时也要确保源盘已正常关机，并对未挂载的 root 与 `/usr/g` 分区做同样的离线检查。安装 initramfs 会再次检查，并在任何源分区不干净时拒绝安装。
 
 从仓库根目录执行。以下示例使用 CF5332268-5 R6 菜单；若 USB 使用 ES63XXX1，替换 `GRUB_MENU`。`SOURCE_ROOT` 必须是与该镜像匹配的 WR6 根文件系统：
 
@@ -358,7 +358,7 @@ sudo -A umount "$ESP_MNT"
 4. **首次实际安装仅使用明确可擦除的空白/测试磁盘**，不可拿目标机唯一系统盘或含有资料的盘试验。对照屏幕上的设备路径和序列号，再输入完整擦除确认词。安装会重建整块所选磁盘的分区表及文件系统。
 5. 只有安装完成、关机拔掉 USB 后，才单独验证本地盘启动；随后再检查根分区、`/usr/g`、网卡、显示、触摸和应用。
 
-因此，“把脚本写进 U 盘”本身不够：GRUB 菜单引用的是构建好的 `wrl-install-initramfs-3.10.62.cpio.gz`，该 initramfs 才包含脚本和安装工具。先按上一节从匹配且干净的 WR6 源构建 initramfs，再复制菜单和 initramfs。当前代码仅做静态检查，尚未实机验证；即使预览通过，第一次真实写盘也应使用可丢弃测试盘。
+因此，“把脚本写进 U 盘”本身不够：GRUB 菜单引用的是构建好的 `wrl-install-initramfs-3.10.62.cpio.gz`，该 initramfs 才包含脚本和安装工具。先按上一节从匹配且干净的 WR6 源构建 initramfs，再复制菜单和 initramfs。安装流程尚未实机验证；即使预览通过，第一次真实写盘也应使用可丢弃测试盘。
 
 若源系统来自前述只读 loop 镜像，完成构建后卸载并解除 loop 设备：
 
@@ -383,6 +383,31 @@ sudo -A losetup -d "$LOOP"
 安装时从只读源文件系统分别归档复制 `/` 与 `/usr/g`，保留数字 UID/GID、权限、符号链接和硬链接；不复制运行时 `/dev`、`/proc`、`/sys`、`/run` 等内容。initramfs 在挂载源盘前对两个分区执行只读 `e2fsck -fn`；若文件系统不干净或检查失败，会中止安装，不会自动修复源盘。脚本生成新的 ext3 文件系统 UUID，更新目标 `/etc/fstab` 的 `/`、`/usr/g` 项，复制 GRUB EFI 程序和正常 initramfs，并生成只启动目标根 UUID 的 GRUB 菜单。目标机需关闭 Secure Boot；完成后关机、拔掉 USB，再单独验证本地盘启动。
 
 这是首轮 POC，尚未在真实 64GB 目标盘上验证目标机器的固件、存储控制器、网卡、显示、触摸或应用兼容性。USB 与本地盘不要同时用于启动测试前未核对的相同 UUID 克隆；本脚本会生成新的 root 与 `/usr/g` UUID，但安装后仍应检查实际启动日志与挂载情况。
+
+### 2026-12-29：GLU R6 安装镜像试验
+
+- 基于 `GLU/GLU5332266-5-CF5332268-5R6 .img` 生成本地 `GLU/GLU5332266-5-CF5332268-5R6_install.img`；原镜像未修改。只在副本的两个 ext3 分区恢复日志并检查，然后添加 128 MiB EFI 分区和安装所需文件。
+- 副本根分区采用此前的单屏 fbdev 配置，不强制分辨率；原 Xorg 配置备份为 `/etc/X11/xorg.conf.pre-glu-r6-fbdev`。它不是自动检测显示器或触摸校准，目标设备仍须验证。
+- 在断网 QEMU/OVMF 中以该镜像的测试副本启动安装菜单，向独立的 64 GiB 虚拟 SATA 盘安装；分区、复制和离线文件系统检查完成。拔除虚拟 USB 后，本地虚拟盘能进入系统并显示应用画面，但画面报告版本不匹配，不能据此认定应用功能正常。
+- WR6 自带 util-linux 2.23.2 的旧版 `sfdisk` 路径仅支持 512 字节逻辑扇区；其他旧版本拒绝安装。**本镜像仍属测试版，尚未写入实体 U 盘或在实体目标盘安装。**实体机的显示、触摸、网卡及应用须另行验证，实际写入会清空整块目标盘。
+
+#### 自动构建与图形入口
+
+`EFI/build-install-image.sh` 接收原始镜像、尚不存在的输出文件及显示配置：
+
+```sh
+sudo -A bash GLU_DCU_OS/EFI/build-install-image.sh \
+  'GLU_DCU_OS/GLU/GLU5332266-5-CF5332268-5R6 .img' \
+  '/path/to/new-install.img' fbdev
+```
+
+`fbdev` 在副本中备份原 Xorg 配置并应用单屏补丁；`original` 保留原显示配置。也可在 [USB IMG 工具](../burn_usb/readme.md)中选择源镜像并点击“构建 GLU 安装镜像…”。构建需管理员授权、loop 设备、能运行 32 位 x86 用户程序的 Linux 主机、约 4 GiB 输出空间及 `util-linux`、`e2fsprogs`、`dosfstools`、`cpio`、`gzip`、`patch` 等宿主工具。输出目录所在文件系统需支持硬链接和文件属主，建议使用本地 ext4；输出为当前用户所有（直接以 root 运行则归 root）。
+
+**范围限制**：脚本只接受 SHA-256 为 `b80a887a5097bd011ce3333790ee3a1ba0f6fa3a6b3095f10b624443634630f8` 的上述原始 GLU R6 镜像，不支持其他 IMG；此限制同时保证固定分区位置、UUID、内核和安装工具匹配。脚本会以管理员权限在已验证镜像中运行构建所需程序，因此不可随意更改该限制。脚本只修改同目录私有工作副本：恢复 ext3 日志、可选修改 Xorg、构建两个 initramfs、追加 EFI 分区，卸载后检查并回读 EFI 文件。检查完成才生成新文件，不覆盖已有文件；若卸载或 loop 清理失败，保留工作目录并报错，须由管理员检查处理。
+
+构建成功仅表示文件系统及 EFI 文件检查通过，不等同实体机安装或应用通过；源盘 UUID 被保留，避免同时连接 UUID 相同的克隆。单屏 fbdev 不自动匹配分辨率。Secure Boot 须关闭；I225 网卡驱动、触摸及应用仍需单独验证。
+
+自动构建脚本的 `fbdev` 和 `original` 两种选择均已使用上述原始镜像完成构建、检查和显示配置核对；新生成的 `fbdev` 镜像在断网 QEMU/OVMF 中启动到应用画面，仍提示 OS 版本不匹配。前述完整虚拟安装试验使用的是手工生成的安装镜像；自动构建生成的镜像尚未重复完整安装或实体机测试。
 
 ## 启动限制与后续改进
 

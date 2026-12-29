@@ -107,13 +107,13 @@ for required in \
   sbin/blockdev \
   bin/tar
 do
-  if [ ! -x "$SOURCE_ROOT/$required" ]; then
+  if ! chroot "$SOURCE_ROOT" /bin/sh -c 'test -x "$1"' sh "/$required"; then
     printf 'Required WR6 installer utility is missing: %s\n' "$SOURCE_ROOT/$required" >&2
     exit 1
   fi
 done
 
-if [ ! -x "$SOURCE_ROOT/bin/mount" ] && [ ! -x "$SOURCE_ROOT/bin/mount.util-linux" ]; then
+if ! chroot "$SOURCE_ROOT" /bin/sh -c 'test -x /bin/mount || test -x /bin/mount.util-linux'; then
   printf 'Required WR6 mount command is missing from %s.\n' "$SOURCE_ROOT/bin" >&2
   exit 1
 fi
@@ -123,7 +123,7 @@ for utility in awk basename cat chown chmod cp dumpe2fs grep mkdir mkfifo \
 do
   found=no
   for directory in bin sbin usr/bin usr/sbin; do
-    if [ -x "$SOURCE_ROOT/$directory/$utility" ]; then
+    if chroot "$SOURCE_ROOT" /bin/sh -c 'test -x "$1"' sh "/$directory/$utility"; then
       found=yes
       break
     fi

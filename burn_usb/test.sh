@@ -85,11 +85,17 @@ bash "$dir/pack.sh" "$test_dir/packed.bin" >/dev/null
 exec 9<&-
 [[ $(tail -n 1 "$test_dir/packed.bin") == *'; exit' ]] || die '启动脚本运行后未立即退出'
 mkdir "$test_dir/extracted"
-sed "s|^bash \"\$work/img-writer.sh\"; exit\$|cp \"\$work\"/* \"$test_dir/extracted\"|" \
+sed "s|^bash \"\$work/img-writer.sh\"; exit\$|cp -a \"\$work\"/. \"$test_dir/extracted\"|" \
   "$test_dir/packed.bin" > "$test_dir/extract.sh"
 if bash "$test_dir/extract.sh" 2>/dev/null; then
   cmp "$dir/gui.tcl" "$test_dir/extracted/gui.tcl" &&
     cmp "$dir/img-writer.sh" "$test_dir/extracted/img-writer.sh" || die '打包内容不一致'
+  for name in EFI/build-install-image.sh EFI/build-initramfs.sh EFI/build-install-initramfs.sh \
+    EFI/install-to-local-disk.sh EFI/grub-glu-5332268-5r6.cfg EFI/BOOT/BOOTX64.EFI \
+    initramfs/init initramfs/install-init xorg-fbdev.patch; do
+    cmp "$dir/../GLU_DCU_OS/$name" "$test_dir/extracted/GLU_DCU_OS/$name" || die "构建素材不一致：$name"
+  done
+  [[ -x $test_dir/extracted/GLU_DCU_OS/EFI/build-initramfs.sh ]] || die '打包后构建脚本不可执行'
   echo 'PASS: 单文件打包'
 else
   echo 'SKIP: 缺少运行依赖，未测试单文件打包'
@@ -473,6 +479,27 @@ selectImagePart 1 1
 selectGap 135266304 536870912
 check {[runArgs createPartitions] eq "" && [string match "*编号已被占用*" [lindex $boxes end]]} "批量新建编号冲突未拒绝"
 puts "PASS: 界面的烧录和读取流程，取消、成功和授权失败处理正确"
+
+# 构建入口传递源文件、输出路径和显示选项，不连接任何真实设备。
+set installerBuilder [file join $dir mock-builder.sh]
+close [open $installerBuilder w]
+loadImage [file join $dir small.img]
+set output [file join $dir installer.img]
+proc tk_getSaveFile {args} { return $::output }
+set answer yes
+set args [runArgs buildInstaller]
+check {[string match "*/bin/bash\n$installerBuilder\n$imagePath\n$output\nfbdev" $args]} "构建参数错误"
+check {$statusText eq "完成：已生成镜像" && [dict get [lindex $boxes end] -icon] eq "info"} "构建完成状态错误"
+set answer no
+check {[runArgs buildInstaller] eq ""} "取消构建确认后仍启动进程"
+close [open $output w]
+set answer yes
+check {[runArgs buildInstaller] eq "" && [string match "*输出文件已存在*" [lindex $boxes end]]} "构建时未拒绝已有输出"
+file delete $output
+close [open [file join $dir deny] w]
+runArgs buildInstaller
+check {$statusText eq "失败" && [dict get [lindex $boxes end] -icon] eq "error"} "构建授权失败未提示"
+puts "PASS: 安装镜像构建入口、取消和授权失败"
 exit 0
 EOF
 XDG_CONFIG_HOME="$test_dir/config" PATH="$test_dir:$PATH" timeout 60 wish -encoding utf-8 "$test_dir/driver.tcl" "$test_dir"

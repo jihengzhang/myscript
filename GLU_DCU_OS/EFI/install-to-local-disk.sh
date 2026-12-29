@@ -136,15 +136,26 @@ copy_tree()
 
 cleanup()
 {
+  cleanup_failed=0
   for mount_dir in "$WORK/esp" "$WORK/root/usr/g" "$WORK/root"; do
     if grep -F " $mount_dir " /proc/mounts >/dev/null 2>&1; then
       if ! umount "$mount_dir"; then
         say "WARNING: could not unmount $mount_dir" >&2
+        cleanup_failed=1
       fi
     fi
   done
+  if [ "$cleanup_failed" -ne 0 ]; then
+    say "ERROR: leaving $WORK in place because a target filesystem is still mounted." >&2
+    trap - EXIT
+    exit 1
+  fi
   if [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
-    rm -rf "$WORK"
+    rm -rf "$WORK" || {
+      say "ERROR: could not remove temporary directory $WORK" >&2
+      trap - EXIT
+      exit 1
+    }
   fi
 }
 
@@ -281,8 +292,20 @@ say "The source root capacity is preserved (rounded up to a target logical secto
 if [ "$action" = 2 ]; then
   sfdisk_help=$(sfdisk --help 2>&1) || fail "cannot query sfdisk capabilities"
   case "$sfdisk_help" in
-    *--wipe*) ;;
-    *) fail "this sfdisk version lacks --wipe support; refusing to alter the disk" ;;
+    *--wipe*) partitioner=modern ;;
+    *)
+      sfdisk_version=$(sfdisk --version 2>&1) || fail "cannot query sfdisk version"
+      [ "$sfdisk_version" = "sfdisk from util-linux 2.23.2" ] \
+        || fail "unsupported sfdisk version; refusing to alter the disk"
+      [ "$sector_size" -eq 512 ] || fail "the WR6 sfdisk requires 512-byte logical sectors"
+      require_command wipefs
+      wipefs_help=$(wipefs --help 2>&1) || fail "cannot query wipefs capabilities"
+      case "$wipefs_help" in
+        *--all*--force*) ;;
+        *) fail "wipefs lacks required --all and --force support" ;;
+      esac
+      partitioner=legacy
+      ;;
   esac
   for required_path in "$PAYLOAD/BOOTX64.EFI" "$PAYLOAD/$NORMAL_INITRAMFS" \
     "$PAYLOAD/grub.cfg"
@@ -311,7 +334,15 @@ trap cleanup EXIT
 trap 'say "Installer interrupted." >&2; exit 1' HUP INT TERM
 
 say "Writing MBR partition table..."
-sfdisk --wipe always "$target" <<EOF
+if [ "$partitioner" = legacy ]; then
+  wipefs --all --force "$target" || fail "cannot remove old disk signatures"
+  sfdisk -uS "$target" <<EOF
+$ESP_START,$ESP_SIZE,ef,*
+$ROOT_START,$ROOT_SIZE,83
+$G_START,,83
+EOF
+else
+  sfdisk --wipe always "$target" <<EOF
 label: dos
 unit: sectors
 
@@ -319,6 +350,7 @@ start=$ESP_START, size=$ESP_SIZE, type=ef, bootable
 start=$ROOT_START, size=$ROOT_SIZE, type=83
 start=$G_START, type=83
 EOF
+fi
 blockdev --rereadpt "$target" || fail "kernel could not reread the target partition table"
 partprobe "$target" || fail "partprobe could not notify the kernel about the new layout"
 sleep 2
@@ -345,12 +377,17 @@ target_g_uuid=$(dumpe2fs -h "$g_part" 2>/dev/null | awk -F: '$1 == "Filesystem U
 
 mount -t ext3 "$root_part" "$WORK/root"
 mkdir -p "$WORK/root/usr/g" "$WORK/root/dev" "$WORK/root/proc" \
-  "$WORK/root/sys" "$WORK/root/run" "$WORK/root/tmp" "$WORK/root/mnt" \
+  "$WORK/root/sys" "$WORK/root/run" "$WORK/root/mnt" \
   "$WORK/root/media"
 mount -t ext3 "$g_part" "$WORK/root/usr/g"
 
 say "Copying the source root filesystem (read-only source)..."
 copy_tree / "$WORK/root" yes
+if [ -L /tmp ]; then
+  cp -P /tmp "$WORK/root/tmp"
+else
+  mkdir -m 1777 "$WORK/root/tmp"
+fi
 say "Copying the source /usr/g filesystem (read-only source)..."
 copy_tree /usr/g "$WORK/root/usr/g" no
 

@@ -30,6 +30,15 @@ resolve_device()
   done
 }
 
+check_clean()
+{
+  /sbin/e2fsck -fn "$1" || panic "source filesystem is not clean: $1"
+  features=$(/sbin/dumpe2fs -h "$1" 2>/dev/null) || panic "cannot inspect source filesystem: $1"
+  case "$features" in
+    *needs_recovery*) panic "source filesystem needs journal recovery: $1" ;;
+  esac
+}
+
 mount -t proc proc /proc || panic "cannot mount proc"
 mount -t sysfs sysfs /sys || panic "cannot mount sysfs"
 
@@ -52,32 +61,37 @@ done
 [ -n "$root_tag" ] || panic "root=UUID= is required"
 
 rootdev=$(resolve_device "$root_tag") || panic "source root device not found: $root_tag"
-/sbin/e2fsck -fn "$rootdev" || panic "source root filesystem is not clean; run offline repair/checks before installation"
-mount -t ext3 -o ro,noload "$rootdev" /newroot || panic "cannot mount $rootdev read-only"
+check_clean "$rootdev"
+mount -t ext3 -o ro "$rootdev" /newroot || panic "cannot mount $rootdev read-only"
 
 if [ "$install_mode" = 1 ]; then
   [ -n "$source_g_tag" ] || panic "source_g=UUID= is required in install mode"
   gdev=$(resolve_device "$source_g_tag") || panic "source /usr/g device not found: $source_g_tag"
   [ "$rootdev" != "$gdev" ] || panic "source root and /usr/g resolve to the same device"
-  /sbin/e2fsck -fn "$gdev" || panic "source /usr/g filesystem is not clean; run offline repair/checks before installation"
+  check_clean "$gdev"
   [ -d /newroot/usr/g ] || panic "source root has no /usr/g mount point"
   [ -f /install-to-local-disk.sh ] || panic "installer script is missing"
   [ -f /installer-payload/BOOTX64.EFI ] || panic "EFI installer payload is missing"
 
-  mount -t ext3 -o ro,noload "$gdev" /newroot/usr/g || panic "cannot mount source /usr/g read-only"
+  mount -t ext3 -o ro "$gdev" /newroot/usr/g || panic "cannot mount source /usr/g read-only"
   mount --bind /proc /newroot/proc || panic "cannot bind proc into source root"
   mount --bind /sys /newroot/sys || panic "cannot bind sysfs into source root"
   if [ "$devtmpfs_mounted" = 1 ]; then
     mount --bind /dev /newroot/dev || panic "cannot bind devtmpfs into source root"
   fi
-  mount -t tmpfs -o mode=1777 tmpfs /newroot/tmp || panic "cannot provide writable installer temporary space"
-  mkdir /newroot/tmp/wrl-installer || panic "cannot create installer payload mount point"
-  mount --bind /installer-payload /newroot/tmp/wrl-installer \
-    || panic "cannot expose the installer payload to the source system"
-  : > /newroot/tmp/install-to-local-disk.sh \
-    || panic "cannot create installer script mount point"
-  mount --bind /install-to-local-disk.sh /newroot/tmp/install-to-local-disk.sh \
-    || panic "cannot expose the installer script to the source system"
+  tmp_path=$(/sbin/chroot /newroot /bin/sh -c 'PATH=/bin:/sbin:/usr/bin:/usr/sbin; readlink -f /tmp') \
+    || panic "cannot resolve source /tmp inside the source root"
+  case "$tmp_path" in
+    /*) ;;
+    *) panic "source /tmp did not resolve to an absolute path" ;;
+  esac
+  [ "$tmp_path" != / ] && [ -d "/newroot$tmp_path" ] \
+    || panic "source /tmp does not resolve to a usable directory"
+  mount -t tmpfs -o mode=1777 tmpfs "/newroot$tmp_path" || panic "cannot provide writable installer temporary space"
+  cp -R /installer-payload "/newroot$tmp_path/wrl-installer" \
+    || panic "cannot copy installer payload to temporary storage"
+  cp /install-to-local-disk.sh "/newroot$tmp_path/install-to-local-disk.sh" \
+    || panic "cannot copy installer script to temporary storage"
 
   WR6_SOURCE_ROOT_DEVICE=$rootdev
   WR6_SOURCE_G_DEVICE=$gdev
@@ -94,10 +108,7 @@ if [ "$install_mode" = 1 ]; then
     installer_status=$?
   fi
 
-  umount /newroot/tmp/install-to-local-disk.sh \
-    || panic "cannot unmount installer script"
-  umount /newroot/tmp/wrl-installer || panic "cannot unmount installer payload"
-  umount /newroot/tmp || panic "cannot unmount installer temporary filesystem"
+  umount "/newroot$tmp_path" || panic "cannot unmount installer temporary filesystem"
   if [ "$devtmpfs_mounted" = 1 ]; then
     umount /newroot/dev || panic "cannot unmount bound devtmpfs"
   fi

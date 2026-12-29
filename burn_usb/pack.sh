@@ -13,13 +13,13 @@ trap 'rm -f -- "$temp"' EXIT
   cat <<'EOF'
 #!/usr/bin/env bash
 # IMG 烧录工具（单文件版，由 pack.sh 生成）。版权所有 © 2026 GE Healthcare
-set -u
+set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
 [[ $# -eq 0 ]] || { echo '此工具不接受命令行参数。' >&2; exit 1; }
 missing=()
-for command in wish pkexec lsblk blkid sfdisk wipefs; do
+for command in wish pkexec lsblk blkid sfdisk wipefs base64; do
   command -v "$command" >/dev/null 2>&1 || missing+=("$command")
 done
 if (( ${#missing[@]} )); then
@@ -40,6 +40,21 @@ EOF
     cat -- "$dir/$name"
     printf '__IMG_WRITER_EOF__\n'
   done
+  for name in EFI/build-install-image.sh EFI/build-initramfs.sh EFI/build-install-initramfs.sh \
+    EFI/install-to-local-disk.sh EFI/grub-glu-5332268-5r6.cfg \
+    initramfs/init initramfs/install-init; do
+    printf 'mkdir -p -- "$work/GLU_DCU_OS/%s"\n' "$(dirname -- "$name")"
+    printf 'cat > "$work/GLU_DCU_OS/%s" <<'\''__IMG_WRITER_EOF__'\''\n' "$name"
+    cat -- "$dir/../GLU_DCU_OS/$name"
+    printf '__IMG_WRITER_EOF__\n'
+  done
+  for name in EFI/BOOT/BOOTX64.EFI xorg-fbdev.patch; do
+    printf 'mkdir -p -- "$work/GLU_DCU_OS/%s"\n' "$(dirname -- "$name")"
+    printf 'base64 -d > "$work/GLU_DCU_OS/%s" <<'\''__IMG_WRITER_EOF__'\''\n' "$name"
+    base64 "$dir/../GLU_DCU_OS/$name"
+    printf '__IMG_WRITER_EOF__\n'
+  done
+  printf 'chmod 755 "$work/GLU_DCU_OS/EFI/build-initramfs.sh"\n'
   printf 'bash "$work/img-writer.sh"; exit\n'
 } > "$temp"
 chmod 755 -- "$temp"
