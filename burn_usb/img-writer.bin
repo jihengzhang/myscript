@@ -33,6 +33,7 @@ set toolDir [file dirname $backend]
 set gluDir [file join $toolDir GLU_DCU_OS]
 if {![file isdirectory $gluDir]} { set gluDir [file normalize [file join $toolDir .. GLU_DCU_OS]] }
 set installerBuilder [file join $gluDir EFI build-install-image.sh]
+set installerOutput ""
 
 set mode disk
 set imagePath ""
@@ -1187,8 +1188,8 @@ proc buildInstaller {} {
         set stream [open $versionFile r]
         set version [string trim [read $stream]]
         close $stream
-    }] || $version eq ""} {
-        alert "缺少安装器版本文件，请使用完整安装包。"
+    }] || ![regexp {^[1-9][0-9]*$} $version]} {
+        alert "安装器版本文件缺失或无效，请使用完整安装包。"
         return
     }
     set display [tk_messageBox -parent . -type yesnocancel -default yes -icon question \
@@ -1198,7 +1199,7 @@ proc buildInstaller {} {
     set config [expr {$display eq "yes" ? "fbdev" : "original"}]
     set debug [tk_messageBox -parent . -type yesnocancel -default no -icon warning \
         -title "UI 调试模式" -message "是否启用 GLC_DEBUG 独立调试模式（仅用于测试）？" \
-        -detail "选择“是”会跳过 OS/设备版本匹配检查，不等待 OC/固件下载，直接显示应用界面；安装到本地盘后仍然有效。选择“否”保留正常检查。"]
+        -detail "默认选“否”：当前安装器已包含无网卡免等待和 CJ 机型识别，不需要 GLC_DEBUG。选择“是”会跳过 OS/设备版本匹配检查，不等待 OC/固件下载，直接显示应用界面；安装到本地盘后仍然有效。"]
     if {$debug eq "cancel"} return
     set suffix [expr {$debug eq "yes" ? "_install_debugui_v$version" : "_install_v$version"}]
     set output [tk_getSaveFile -parent . -title "保存新的 GLU 安装镜像（不能覆盖已有文件）" \
@@ -1212,16 +1213,17 @@ proc buildInstaller {} {
         return
     }
     set answer [tk_messageBox -parent . -type yesno -default no -icon warning \
-        -title "构建 GLU 安装测试镜像" \
+        -title "构建 GLU v$version 安装测试镜像" \
         -message "仅支持已验证的 GLU5332266-5-CF5332268-5R6 原始镜像。" \
-        -detail "来源：$source\n输出：$output\n调试模式：[expr {$debug eq "yes" ? "启用" : "未启用"}]\n\n镜像包含独立日志分区，会记录安装过程和硬件信息。需要管理员授权、约 4 GiB 空间及支持硬链接的输出文件系统（建议本地 ext4）。原文件不会修改，不会直接写入 U 盘。用安装盘安装时会清空所选目标磁盘。继续？"]
+        -detail "安装器版本：v$version\n来源：$source\n输出：$output\n调试模式：[expr {$debug eq "yes" ? "启用" : "未启用"}]\n\n安装 U 盘：一份源 OS、/usr/g、GLUBOOT、GLULOG。\n安装后的本地硬盘：EFI、OS-A（Main）、OS-B（Backup）、共享 /usr/g（10 GB）。\n剩余硬盘空间不分配；OS-A / OS-B 容量不变。\n复制时显示动态点号；更新脚本部署到 /usr/g/update。\n\n需要管理员授权、约 4 GiB 空间及支持硬链接的输出文件系统（建议本地 ext4）。原文件不会修改，不会直接写入 U 盘。用安装盘安装时会清空所选目标磁盘。继续？"]
     if {$answer ne "yes"} return
+    set ::installerOutput $output
     setBusy 1
-    logLine "开始构建 GLU 安装测试镜像：$output"
+    logLine "开始构建 GLU v$version 安装测试镜像：$output"
     set command [list pkexec /bin/bash $::installerBuilder $source $output $config]
     if {$debug eq "yes"} { lappend command debug-ui }
-    runBackend $command {} "GLU 安装测试镜像已生成。" \
-        "输出：$output\n请先在隔离环境验证；安装会清空目标磁盘。" "构建失败，请查看日志。" {} {}
+    runBackend $command {} "GLU v$version 安装测试镜像已生成。" \
+        "输出：$output\n已选中新镜像，可使用“整盘”烧录。\nU 盘仍是一份源 OS；安装到本地硬盘后才有 OS-A / OS-B。\n请先在隔离环境验证；安装会清空目标磁盘。" "构建失败，请查看日志。" {} {}
 }
 
 proc missingTarget {} {
@@ -1511,7 +1513,16 @@ proc readBackend {channel success successDetail failure} {
     if {![eof $channel]} return
     fconfigure $channel -blocking 1
     set failed [catch {close $channel} reason]
+    if {!$failed && $::isBuild && ![file isfile $::installerOutput]} {
+        set failed 1
+        set reason "构建进程未生成输出镜像：$::installerOutput"
+    }
     if {!$failed && $::checksum ne ""} {
+        if {$::isBuild} {
+            set ::mode disk
+            loadImage $::installerOutput
+            remember $::lastImageFile $::imagePath
+        }
         # 读取成功后显示新镜像的分区并记住它。
         if {$successDetail eq $::imagePath} {
             loadImage $::imagePath
@@ -2946,7 +2957,7 @@ if ! chroot "$SOURCE_ROOT" /bin/sh -c 'test -x /bin/mount || test -x /bin/mount.
 fi
 
 for utility in awk basename cat chown chmod cp dumpe2fs grep mkdir mkfifo \
-  mkfs.ext3 mkfs.vfat mv partprobe readlink rm sed sfdisk sleep sync tar umount
+  mkfs.ext3 mkfs.vfat mountpoint mv partprobe readlink rm sed sfdisk sleep sync tar umount
 do
   found=no
   for directory in bin sbin usr/bin usr/sbin; do
@@ -2969,6 +2980,8 @@ mkdir -p "$WORK/payload"
 cp "$ROOT/BOOT/BOOTX64.EFI" "$WORK/payload/BOOTX64.EFI"
 cp "$NORMAL_INITRAMFS" "$WORK/payload/wrl-initramfs-3.10.62.cpio.gz"
 cp "$GRUB_MENU" "$WORK/payload/grub.cfg"
+cp "$ROOT/update_os.sh" "$ROOT/ab-menu.sh" "$WORK/payload/"
+cp "$ROOT/../GLU_Diagnosis/src/busybox/busybox-i386" "$WORK/payload/update-busybox"
 
 INIT_SCRIPT="$ROOT/../initramfs/install-init" \
 INSTALLER_SCRIPT="$ROOT/install-to-local-disk.sh" \
@@ -2998,6 +3011,7 @@ PAYLOAD=${WR6_INSTALL_PAYLOAD:-/installer-payload}
 NORMAL_INITRAMFS=wrl-initramfs-3.10.62.cpio.gz
 ESP_START_512=2048
 ESP_SIZE_512=1048576
+G_SIZE_512=19531250 # 10 GB in 512-byte sectors.
 MIN_DISK_SECTORS=100000000
 
 say()
@@ -3103,11 +3117,14 @@ copy_tree()
   fi
   writer_pid=$!
 
-  if tar --numeric-owner --same-owner --same-permissions -xpf "$fifo" -C "$target_dir"; then
+  say "Copy activity: each dot represents another 10 MiB of archive data."
+  if tar --checkpoint=1024 --checkpoint-action=dot \
+    --numeric-owner --same-owner --same-permissions -xpf "$fifo" -C "$target_dir"; then
     extract_status=0
   else
     extract_status=$?
   fi
+  printf '\n'
   if wait "$writer_pid"; then
     create_status=0
   else
@@ -3121,8 +3138,8 @@ copy_tree()
 cleanup()
 {
   cleanup_failed=0
-  for mount_dir in "$WORK/esp" "$WORK/root/usr/g" "$WORK/root"; do
-    if grep -F " $mount_dir " /proc/mounts >/dev/null 2>&1; then
+  for mount_dir in "$WORK/esp" "$WORK/root/usr/g" "$WORK/root" "$WORK/backup"; do
+    if mountpoint -q "$mount_dir"; then
       if ! umount "$mount_dir"; then
         say "WARNING: could not unmount $mount_dir" >&2
         cleanup_failed=1
@@ -3144,7 +3161,7 @@ cleanup()
 }
 
 for command_name in awk basename blockdev cat chown chmod cp dumpe2fs e2fsck \
-  grep mkdir mkfifo mkfs.ext3 mkfs.vfat mount mv partprobe readlink rm \
+  grep ln mkdir mkfifo mkfs.ext3 mkfs.vfat mount mountpoint mv partprobe readlink rm \
   sfdisk sed sleep sync tar umount
 do
   require_command "$command_name"
@@ -3153,6 +3170,11 @@ tar_version=$(tar --version 2>&1) || fail "cannot query tar capabilities"
 case "$tar_version" in
   *"GNU tar"*) ;;
   *) fail "GNU tar is required for metadata-preserving file copy" ;;
+esac
+tar_help=$(tar --help) || fail "cannot query tar options"
+case "$tar_help" in
+  *--checkpoint-action*) ;;
+  *) fail "GNU tar checkpoint support is required for copy activity" ;;
 esac
 
 [ -b "$SOURCE_ROOT_DEVICE" ] || fail "source root device is not a block device"
@@ -3248,8 +3270,10 @@ case "$source_root_sectors" in
 esac
 ROOT_SIZE=$(((source_root_sectors + sector_scale - 1) / sector_scale))
 alignment=$((ESP_START_512 / sector_scale))
-G_START=$(((ROOT_START + ROOT_SIZE + alignment - 1) / alignment * alignment))
-[ $((sectors / sector_scale)) -gt "$G_START" ] \
+BACKUP_START=$(((ROOT_START + ROOT_SIZE + alignment - 1) / alignment * alignment))
+G_START=$(((BACKUP_START + ROOT_SIZE + alignment - 1) / alignment * alignment))
+G_SIZE=$(((G_SIZE_512 + sector_scale - 1) / sector_scale))
+[ $((sectors / sector_scale)) -ge $((G_START + G_SIZE)) ] \
   || fail "target is too small for the planned partitions"
 
 root_parent=$(block_parent "$SOURCE_ROOT_DEVICE") || fail "cannot identify the source root disk"
@@ -3279,9 +3303,10 @@ say "Serial: $serial"
 say "Capacity: $sectors 512-byte sectors; logical sector size: $sector_size bytes"
 say "Planned MBR layout:"
 say "  p1: EFI FAT32, type 0xEF, 512 MiB"
-say "  p2: WR6 root ext3, type 0x83, same capacity as source root ($source_root_sectors 512-byte sectors)"
-say "  p3: /usr/g ext3, type 0x83, remaining space"
-say "The source root capacity is preserved (rounded up to a target logical sector if needed); /usr/g will use the remaining disk."
+say "  p2: OS-A ext3, type 0x83, source root capacity ($source_root_sectors 512-byte sectors)"
+say "  p3: OS-B ext3, type 0x83, same capacity as OS-A"
+say "  p4: shared /usr/g ext3, type 0x83, 10 GB ($G_SIZE logical sectors)"
+say "  Remaining disk space is left unallocated."
 
 if [ "$action" = 2 ]; then
   sfdisk_help=$(sfdisk --help 2>&1) || fail "cannot query sfdisk capabilities"
@@ -3302,7 +3327,7 @@ if [ "$action" = 2 ]; then
       ;;
   esac
   for required_path in "$PAYLOAD/BOOTX64.EFI" "$PAYLOAD/$NORMAL_INITRAMFS" \
-    "$PAYLOAD/grub.cfg"
+    "$PAYLOAD/grub.cfg" "$PAYLOAD/ab-menu.sh" "$PAYLOAD/update_os.sh" "$PAYLOAD/update-busybox"
   do
     [ -s "$required_path" ] || fail "installer payload is empty: $required_path"
   done
@@ -3336,7 +3361,7 @@ fi
 
 WORK=/tmp/wrl-install.$$
 mkdir -m 700 "$WORK" || fail "cannot create temporary work directory"
-mkdir "$WORK/root" "$WORK/g" "$WORK/esp"
+mkdir "$WORK/root" "$WORK/backup" "$WORK/g" "$WORK/esp"
 trap cleanup EXIT
 trap 'say "Installer interrupted." >&2; exit 1' HUP INT TERM
 
@@ -3346,7 +3371,8 @@ if [ "$partitioner" = legacy ]; then
   sfdisk -uS "$target" <<EOF
 $ESP_START,$ESP_SIZE,ef,*
 $ROOT_START,$ROOT_SIZE,83
-$G_START,,83
+$BACKUP_START,$ROOT_SIZE,83
+$G_START,$G_SIZE,83
 EOF
 else
   sfdisk --wipe always "$target" <<EOF
@@ -3355,7 +3381,8 @@ unit: sectors
 
 start=$ESP_START, size=$ESP_SIZE, type=ef, bootable
 start=$ROOT_START, size=$ROOT_SIZE, type=83
-start=$G_START, type=83
+start=$BACKUP_START, size=$ROOT_SIZE, type=83
+start=$G_START, size=$G_SIZE, type=83
 EOF
 fi
 blockdev --rereadpt "$target" || fail "kernel could not reread the target partition table"
@@ -3368,19 +3395,23 @@ case "$target_name" in
 esac
 esp_part="${part_prefix}1"
 root_part="${part_prefix}2"
-g_part="${part_prefix}3"
-for partition in "$esp_part" "$root_part" "$g_part"; do
+backup_part="${part_prefix}3"
+g_part="${part_prefix}4"
+for partition in "$esp_part" "$root_part" "$backup_part" "$g_part"; do
   [ -b "$partition" ] || fail "partition device did not appear: $partition"
 done
 
 say "Creating filesystems..."
 mkfs.vfat -F 32 -n EFI "$esp_part"
-mkfs.ext3 -F -L wrl-root "$root_part"
-mkfs.ext3 -F -L usr-g "$g_part"
+mkfs.ext3 -F -L glu-os-a "$root_part"
+mkfs.ext3 -F -L glu-os-b "$backup_part"
+mkfs.ext3 -F -L /usr/g "$g_part"
 target_root_uuid=$(dumpe2fs -h "$root_part" 2>/dev/null | awk -F: '$1 == "Filesystem UUID" { gsub(/[[:space:]]/, "", $2); print $2 }')
 target_g_uuid=$(dumpe2fs -h "$g_part" 2>/dev/null | awk -F: '$1 == "Filesystem UUID" { gsub(/[[:space:]]/, "", $2); print $2 }')
+target_backup_uuid=$(dumpe2fs -h "$backup_part" 2>/dev/null | awk -F: '$1 == "Filesystem UUID" { gsub(/[[:space:]]/, "", $2); print $2 }')
 [ -n "$target_root_uuid" ] || fail "could not read the new root UUID"
 [ -n "$target_g_uuid" ] || fail "could not read the new /usr/g UUID"
+[ -n "$target_backup_uuid" ] || fail "could not read the new OS-B UUID"
 
 mount -t ext3 "$root_part" "$WORK/root"
 mkdir -p "$WORK/root/usr/g" "$WORK/root/dev" "$WORK/root/proc" \
@@ -3397,6 +3428,22 @@ else
 fi
 say "Copying the source /usr/g filesystem (read-only source)..."
 copy_tree /usr/g "$WORK/root/usr/g" no
+mkdir -p "$WORK/root/usr/g/update/boot" "$WORK/root/usr/g/update/tools"
+cp "$PAYLOAD/update_os.sh" "$PAYLOAD/ab-menu.sh" "$WORK/root/usr/g/update/"
+chmod 0755 "$WORK/root/usr/g/update/update_os.sh" "$WORK/root/usr/g/update/ab-menu.sh"
+cp "$PAYLOAD/update-busybox" "$WORK/root/usr/g/update/tools/busybox"
+chmod 0755 "$WORK/root/usr/g/update/tools/busybox"
+"$WORK/root/usr/g/update/tools/busybox" --list > "$WORK/applets" || fail "cannot list update tools"
+while IFS= read -r applet; do
+  case "$applet" in
+    busybox) continue ;;
+    ''|.|..|*/*) fail "invalid update applet name" ;;
+  esac
+  ln -s busybox "$WORK/root/usr/g/update/tools/$applet"
+done < "$WORK/applets"
+sh "$PAYLOAD/ab-menu.sh" "$target_root_uuid" "$target_backup_uuid" "$target_g_uuid" A \
+  > "$WORK/root/usr/g/update/boot/grub.cfg" || fail "cannot generate the A/B boot menu"
+cp "$PAYLOAD/$NORMAL_INITRAMFS" "$WORK/root/boot/$NORMAL_INITRAMFS"
 
 say "Updating the installed /etc/fstab..."
 if [ -e "$WORK/root/etc/fstab.pre-local-install" ]; then
@@ -3416,22 +3463,43 @@ chown 0:0 "$WORK/root/etc/fstab.new"
 chmod 0644 "$WORK/root/etc/fstab.new"
 mv "$WORK/root/etc/fstab.new" "$WORK/root/etc/fstab"
 
-say "Checking the copied filesystems..."
 umount "$WORK/root/usr/g"
+mount -t ext3 "$backup_part" "$WORK/backup"
+say "Copying OS-A to the initial OS-B backup..."
+copy_tree "$WORK/root" "$WORK/backup" yes
+if [ -L "$WORK/root/tmp" ]; then
+  cp -P "$WORK/root/tmp" "$WORK/backup/tmp"
+else
+  mkdir -m 1777 "$WORK/backup/tmp"
+fi
+sed "s/$target_root_uuid/$target_backup_uuid/g" "$WORK/backup/etc/fstab" \
+  > "$WORK/backup/etc/fstab.new" || fail "cannot generate OS-B fstab"
+chown 0:0 "$WORK/backup/etc/fstab.new"
+chmod 0644 "$WORK/backup/etc/fstab.new"
+mv "$WORK/backup/etc/fstab.new" "$WORK/backup/etc/fstab"
+umount "$WORK/backup"
+
+say "Checking the copied filesystems..."
 umount "$WORK/root"
 e2fsck -fn "$root_part"
+e2fsck -fn "$backup_part"
 e2fsck -fn "$g_part"
 
 say "Installing the EFI loader, target menu, and normal initramfs..."
 mount -t vfat "$esp_part" "$WORK/esp"
 mkdir -p "$WORK/esp/EFI/BOOT"
 cp "$PAYLOAD/BOOTX64.EFI" "$WORK/esp/EFI/BOOT/BOOTX64.EFI"
-cp "$PAYLOAD/$NORMAL_INITRAMFS" "$WORK/esp/EFI/BOOT/$NORMAL_INITRAMFS"
-sed \
--e '/^menuentry "Install to local disk/,/^}/d' \
-  -e "s/$SOURCE_ROOT_UUID/$target_root_uuid/g" \
-  -e 's/^set default=.*/set default=0/' -e 's/^set timeout=.*/set timeout=3/' \
-  "$PAYLOAD/grub.cfg" > "$WORK/esp/EFI/BOOT/grub.cfg"
+cat > "$WORK/esp/EFI/BOOT/grub.cfg" <<EOF
+insmod part_msdos
+insmod ext2
+insmod search_fs_uuid
+search --no-floppy --fs-uuid --set=data $target_g_uuid
+if [ -f (\$data)/update/boot/grub.cfg ]; then
+  configfile (\$data)/update/boot/grub.cfg
+fi
+EOF
+sh "$PAYLOAD/ab-menu.sh" "$target_root_uuid" "$target_backup_uuid" "$target_g_uuid" A \
+  >> "$WORK/esp/EFI/BOOT/grub.cfg" || fail "cannot generate fallback boot entries"
 grep -F "root=UUID=$target_root_uuid" "$WORK/esp/EFI/BOOT/grub.cfg" \
   >/dev/null || fail "generated target GRUB menu does not reference the target root UUID"
 if grep -F 'Install to local disk' "$WORK/esp/EFI/BOOT/grub.cfg" >/dev/null; then
@@ -3449,6 +3517,276 @@ if [ -z "$TOUCH_TARGET" ]; then
   IFS= read -r unused || :
 fi
 exit 0
+__IMG_WRITER_EOF__
+mkdir -p -- "$work/GLU_DCU_OS/EFI"
+cat > "$work/GLU_DCU_OS/EFI/update_os.sh" <<'__IMG_WRITER_EOF__'
+#!/bin/sh
+set -eu
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/g/update/tools
+LC_ALL=C
+export PATH LC_ALL
+
+fail()
+{
+  printf 'OS update error: %s\n' "$*" >&2
+  exit 1
+}
+
+uuid_of()
+{
+  dumpe2fs -h "$1" 2>/dev/null | awk -F: '
+    $1 == "Filesystem UUID" { gsub(/[[:space:]]/, "", $2); print $2 }
+  '
+}
+
+unoccupied()
+{
+  name=${1##*/}
+  while read -r device mountpoint rest; do
+    case "$device" in
+      /dev/*)
+        resolved=$(readlink -f "$device") || fail "cannot resolve mounted device"
+        [ "$resolved" != "$1" ] || fail "$1 is mounted on $mountpoint"
+        ;;
+    esac
+  done < /proc/mounts
+  while read -r device rest; do
+    [ "$device" != "$1" ] || fail "$1 is used as swap"
+  done < /proc/swaps
+  for holder in "/sys/class/block/$name/holders/"*; do
+    [ ! -e "$holder" ] || fail "$1 has a storage holder"
+  done
+}
+
+cleanup()
+{
+  status=$?
+  trap - EXIT HUP INT TERM
+  if [ "$mounted" = 1 ]; then
+    if ! umount "$work/root"; then
+      printf 'OS update error: cannot unmount %s; retaining work directory and lock.\n' "$work/root" >&2
+      exit 1
+    fi
+  fi
+  if [ -n "$work" ]; then
+    rm -rf -- "$work" || exit 1
+  fi
+  rmdir "$base/.update-lock" || exit 1
+  exit "$status"
+}
+
+[ "$#" = 1 ] || fail "usage: update_os.sh ./intel-x86-32-glibc-std-sato-standard-dist.tar.bz2"
+[ "$(id -u)" = 0 ] || fail "run as root"
+for command in awk basename blockdev bzip2 cat chmod chown chroot cmp cp \
+  dumpe2fs e2fsck findfs grep mkdir mkfs.ext3 mktemp mount mv readlink rm rmdir \
+  sed sha256sum sync tar umount; do
+  command -v "$command" >/dev/null 2>&1 || fail "required command missing: $command"
+done
+case "$(tar --version)" in *"GNU tar"*) ;; *) fail "GNU tar is required" ;; esac
+base=/usr/g/update
+menu=$base/boot/grub.cfg
+[ -f "$menu" ] && [ ! -L "$menu" ] && [ -f "$base/ab-menu.sh" ] \
+  || fail "this is not a new A/B installation; do not repartition a running single-OS system"
+grep -qx '# GLU_AB_V1' "$menu" || fail "unsupported boot configuration"
+a=$(sed -n 's/^# SLOT_A //p' "$menu")
+b=$(sed -n 's/^# SLOT_B //p' "$menu")
+g=$(sed -n 's/^# DATA //p' "$menu")
+preferred=$(sed -n 's/^# DEFAULT //p' "$menu")
+sh "$base/ab-menu.sh" "$a" "$b" "$g" "$preferred" >/dev/null \
+  || fail "invalid A/B configuration"
+root_uuid=
+read -r cmdline < /proc/cmdline
+for arg in $cmdline; do
+  case "$arg" in root=UUID=*) root_uuid=${arg#root=UUID=} ;; esac
+done
+case "$root_uuid" in
+  "$a") active=A next=B inactive_uuid=$b ;;
+  "$b") active=B next=A inactive_uuid=$a ;;
+  *) fail "running root is not one of the configured OS slots" ;;
+esac
+[ "$preferred" = "$active" ] \
+  || fail "booted Backup rather than Main; restore Main selection before another update"
+current=$(readlink -f "$(findfs "UUID=$root_uuid")") || fail "cannot resolve active OS"
+target=$(readlink -f "$(findfs "UUID=$inactive_uuid")") || fail "cannot resolve inactive OS"
+data=$(readlink -f "$(findfs "UUID=$g")") || fail "cannot resolve shared data"
+for device in "$current" "$target" "$data"; do
+  [ -b "$device" ] || fail "configured device is not a block device"
+done
+[ "$target" != "$current" ] && [ "$target" != "$data" ] \
+  || fail "inactive slot overlaps active OS or data"
+current_sys=$(readlink -f "/sys/class/block/${current##*/}")
+target_sys=$(readlink -f "/sys/class/block/${target##*/}")
+data_sys=$(readlink -f "/sys/class/block/${data##*/}")
+[ "${current_sys%/*}" = "${target_sys%/*}" ] \
+  && [ "${current_sys%/*}" = "${data_sys%/*}" ] || fail "slots are not on the same disk"
+[ "$(cat "$data_sys/partition")" = 4 ] || fail "data is not partition 4"
+case "$active" in
+  A) current_number=2 target_number=3 ;;
+  B) current_number=3 target_number=2 ;;
+esac
+[ "$(cat "$current_sys/partition")" = "$current_number" ] \
+  && [ "$(cat "$target_sys/partition")" = "$target_number" ] || fail "unexpected slot layout"
+awk -v root="$current" -v data="$data" '
+  $2 == "/" && $1 == root && $3 == "ext3" { r++ }
+  $2 == "/usr/g" && $1 == data && $3 == "ext3" && $4 ~ /(^|,)rw(,|$)/ { g++ }
+  END { exit !(r == 1 && g == 1) }
+' /proc/mounts || fail "active root or writable /usr/g mount does not match A/B configuration"
+unoccupied "$target"
+archive=$(readlink -f "$1") || fail "cannot resolve package"
+[ -f "$archive" ] || fail "package must be a regular file"
+[ -f "$archive.sha256" ] || fail "missing package.sha256 integrity file"
+read -r expected checksum_name < "$archive.sha256" || fail "cannot read checksum"
+case "$expected" in ''|*[!0-9a-f]*) fail "invalid SHA-256" ;; esac
+[ "${#expected}" = 64 ] || fail "invalid SHA-256 length"
+mkdir "$base/.update-lock" || fail "another update or stale update lock exists"
+work= mounted=0
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+work=$(mktemp -d "$base/.update-work.XXXXXX") || fail "cannot create private work directory"
+chmod 0700 "$work"
+cp "$archive" "$work/package.tar.bz2" || fail "cannot snapshot package; check free data space"
+actual=$(sha256sum "$work/package.tar.bz2")
+[ "${actual%% *}" = "$expected" ] || fail "package checksum mismatch; boot selection unchanged"
+bzip2 -t "$work/package.tar.bz2" || fail "compressed package is corrupt"
+tar -tjf "$work/package.tar.bz2" > "$work/members" || fail "cannot list package"
+while IFS= read -r member; do
+  case "$member" in
+    /*|../*|*/../*|*/..|..) fail "unsafe archive member: $member" ;;
+    .|./) ;;
+    ./*) ;;
+    *) fail "package must use ./relative member paths" ;;
+  esac
+done < "$work/members"
+kernel=boot/bzImage-3.10.62-ltsi-WR6.0.0.18_standard
+grep -qx "./$kernel" "$work/members" || fail "package kernel version is unsupported"
+grep -qx './lib/modules/3.10.62-ltsi-WR6.0.0.18_standard/' "$work/members" \
+  || fail "package lacks matching kernel modules"
+tar -xOjf "$work/package.tar.bz2" "./$kernel" > "$work/kernel" \
+  || fail "cannot read package kernel"
+[ -s "$work/kernel" ] && cmp -s "$work/kernel" /boot/bzImage \
+  || fail "kernel differs from current kernel; a matching initramfs is required"
+[ -s /boot/wrl-initramfs-3.10.62.cpio.gz ] || fail "active initramfs is missing"
+cp /boot/wrl-initramfs-3.10.62.cpio.gz "$work/initramfs"
+cp -p /etc/fstab "$work/fstab"
+if [ -L /tmp ]; then
+  cp -P /tmp "$work/tmp"
+fi
+if [ -f /etc/X11/xorg.conf ]; then
+  cp -p /etc/X11/xorg.conf "$work/xorg.conf"
+fi
+cp "$menu" "$work/old-menu"
+printf 'Updating inactive OS-%s (%s). OS-%s and shared /usr/g are preserved.\n' "$next" "$target" "$active"
+printf 'Copy activity is not a percentage; each dot represents 10 MiB of extracted archive.\n'
+[ "$(uuid_of "$target")" = "$inactive_uuid" ] \
+  && [ "$(readlink -f "/sys/class/block/${target##*/}")" = "$target_sys" ] \
+  || fail "inactive slot identity changed"
+unoccupied "$target"
+mkfs.ext3 -F -U "$inactive_uuid" -L "glu-os-$next" "$target" \
+  || fail "cannot create inactive OS filesystem"
+mkdir "$work/root"
+mount -t ext3 "$target" "$work/root" || fail "cannot mount inactive OS"
+mounted=1
+tar --checkpoint=1024 --checkpoint-action=dot --numeric-owner \
+  --same-owner --same-permissions --exclude=./usr/g --exclude=./dev \
+  --exclude=./proc --exclude=./sys --exclude=./run --exclude=./mnt \
+  --exclude=./media --exclude=./tmp -xpjf "$work/package.tar.bz2" -C "$work/root" \
+  || fail "package extraction failed; boot selection unchanged"
+printf '\n'
+cmp "$work/kernel" "$work/root/$kernel" || fail "extracted kernel differs"
+for directory in boot etc etc/X11 usr usr/g dev proc sys run mnt media; do
+  [ ! -L "$work/root/$directory" ] || fail "unexpected symlink directory: $directory"
+  mkdir -p "$work/root/$directory"
+done
+if [ -L "$work/tmp" ]; then
+  cp -P "$work/tmp" "$work/root/tmp"
+else
+  mkdir -m 1777 "$work/root/tmp"
+fi
+# The new root's links may be absolute; validate them inside the new root, not the host.
+chroot "$work/root" /bin/sh -c 'test -x /sbin/init && test -x /bin/mount && test -x /bin/sh' \
+  || fail "new OS cannot execute its required startup programs"
+rm -f "$work/root/boot/wrl-initramfs-3.10.62.cpio.gz" "$work/root/etc/fstab"
+cp "$work/initramfs" "$work/root/boot/wrl-initramfs-3.10.62.cpio.gz"
+awk -v root="$inactive_uuid" -v data="$g" '
+  /^[[:space:]]*#/ || NF < 2 { print; next }
+  $2 == "/" { $1 = "UUID=" root; r++; print; next }
+  $2 == "/usr/g" { $1 = "UUID=" data; g++; print; next }
+  { print }
+  END { if (r != 1 || g != 1) exit 1 }
+' "$work/fstab" > "$work/root/etc/fstab" || fail "cannot configure new OS mounts"
+chmod 0644 "$work/root/etc/fstab"
+chown 0:0 "$work/root/etc/fstab"
+if [ -f "$work/xorg.conf" ]; then
+  rm -f "$work/root/etc/X11/xorg.conf"
+  cp -p "$work/xorg.conf" "$work/root/etc/X11/xorg.conf"
+fi
+sync
+umount "$work/root" || fail "cannot unmount updated OS"
+mounted=0
+e2fsck -fn "$target" || fail "updated OS failed filesystem validation"
+features=$(dumpe2fs -h "$target" 2>/dev/null) || fail "cannot inspect updated OS"
+case "$features" in *needs_recovery*) fail "updated OS still needs journal recovery" ;; esac
+[ "$(uuid_of "$target")" = "$inactive_uuid" ] || fail "updated UUID changed"
+sh "$base/ab-menu.sh" "$a" "$b" "$g" "$next" > "$work/new-menu" \
+  || fail "cannot generate new boot menu"
+cmp "$menu" "$work/old-menu" || fail "boot configuration changed during update"
+mkdir -p "$base/history"
+cp "$work/old-menu" "$base/history/before-$expected.cfg" \
+  || fail "cannot preserve previous boot menu"
+printf 'Package: %s\nSHA-256: %s\nActive: %s\nNew: %s\n' \
+  "$archive" "$expected" "$active" "$next" > "$base/history/last-update.txt"
+chmod 0644 "$work/new-menu"
+sync
+# Rename on the shared ext3 filesystem commits the selector only after OS validation.
+mv "$work/new-menu" "$menu" || fail "cannot switch boot preference"
+sync
+printf 'OS-%s is now Main; OS-%s is Backup. Reboot manually and verify the application.\n' "$next" "$active"
+__IMG_WRITER_EOF__
+mkdir -p -- "$work/GLU_DCU_OS/EFI"
+cat > "$work/GLU_DCU_OS/EFI/ab-menu.sh" <<'__IMG_WRITER_EOF__'
+#!/bin/sh
+set -eu
+
+[ "$#" = 4 ] || { printf 'Usage: ab-menu.sh A-UUID B-UUID DATA-UUID A|B\n' >&2; exit 1; }
+a=$1 b=$2 data=$3 preferred=$4
+for uuid in "$a" "$b" "$data"; do
+  case "$uuid" in
+    ''|*[!0-9a-f-]*) printf 'Invalid filesystem UUID\n' >&2; exit 1 ;;
+  esac
+  [ "${#uuid}" = 36 ] || { printf 'Invalid UUID length\n' >&2; exit 1; }
+done
+[ "$a" != "$b" ] && [ "$a" != "$data" ] && [ "$b" != "$data" ] \
+  || { printf 'Duplicate filesystem UUIDs\n' >&2; exit 1; }
+case "$preferred" in
+  A) main=$a backup=$b other=B ;;
+  B) main=$b backup=$a other=A ;;
+  *) printf 'Invalid preferred slot\n' >&2; exit 1 ;;
+esac
+cat <<EOF
+# GLU_AB_V1
+# SLOT_A $a
+# SLOT_B $b
+# DATA $data
+# DEFAULT $preferred
+set default=0
+set timeout=5
+insmod part_msdos
+insmod ext2
+insmod linux
+insmod search_fs_uuid
+menuentry "GLU Main (OS-$preferred)" {
+  search --no-floppy --fs-uuid --set=root $main
+  set gfxpayload=keep
+  linux /boot/bzImage root=UUID=$main readonlyroot reboot=acpi rootdelay=1 rootwait intel_idle.max_cstate=1 intel_pstate=disable console=tty0
+  initrd /boot/wrl-initramfs-3.10.62.cpio.gz
+}
+menuentry "GLU Backup (OS-$other)" {
+  search --no-floppy --fs-uuid --set=root $backup
+  set gfxpayload=keep
+  linux /boot/bzImage root=UUID=$backup readonlyroot reboot=acpi rootdelay=1 rootwait intel_idle.max_cstate=1 intel_pstate=disable console=tty0
+  initrd /boot/wrl-initramfs-3.10.62.cpio.gz
+}
+EOF
 __IMG_WRITER_EOF__
 mkdir -p -- "$work/GLU_DCU_OS/EFI"
 cat > "$work/GLU_DCU_OS/EFI/grub-glu-5332268-5r6.cfg" <<'__IMG_WRITER_EOF__'
@@ -3493,7 +3831,7 @@ menuentry "Wind River Linux 6.0.0.18 (serial debug)" {
 __IMG_WRITER_EOF__
 mkdir -p -- "$work/GLU_DCU_OS/EFI"
 cat > "$work/GLU_DCU_OS/EFI/installer-version" <<'__IMG_WRITER_EOF__'
-6
+8
 __IMG_WRITER_EOF__
 mkdir -p -- "$work/GLU_DCU_OS/initramfs"
 cat > "$work/GLU_DCU_OS/initramfs/init" <<'__IMG_WRITER_EOF__'

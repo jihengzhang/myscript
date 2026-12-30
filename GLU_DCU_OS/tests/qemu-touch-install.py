@@ -3,6 +3,7 @@ import argparse
 import json
 import shutil
 import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -17,7 +18,11 @@ parser.add_argument("--work-dir", type=Path, required=True,
                     help="new directory for disposable virtual disks, logs and screenshots")
 parser.add_argument("--ovmf", type=Path, default=Path("/usr/share/OVMF"),
                     help="directory containing OVMF_CODE.fd and OVMF_VARS.fd")
+parser.add_argument("--expected-data-gb", type=int,
+                    help="verify the installed p4 capacity in decimal GB and unused disk space")
 args = parser.parse_args()
+if args.expected_data_gb is not None and args.expected_data_gb <= 0:
+    parser.error("--expected-data-gb must be positive")
 SOURCE = args.image.resolve(strict=True)
 if not SOURCE.is_file():
     parser.error("--image must be a regular file, not a physical device")
@@ -381,6 +386,19 @@ try:
     if any(extent["data"] for extent in extents):
         raise RuntimeError("unselected first virtual disk was modified")
     print("PASS selected second disk; first disk unchanged", flush=True)
+    if args.expected_data_gb is not None:
+        mbr = WORK / "installed-mbr.bin"
+        subprocess.run(["qemu-img", "dd", "-f", "qcow2", f"if={other}",
+                        f"of={mbr}", "bs=512", "count=1"], check=True)
+        table = mbr.read_bytes()
+        start, sectors = struct.unpack_from("<II", table, 446 + 3 * 16 + 8)
+        capacity = json.loads(subprocess.check_output(
+            ["qemu-img", "info", "--output=json", str(other)], text=True))["virtual-size"]
+        if (table[510:512] != b"\x55\xaa" or table[446 + 3 * 16 + 4] != 0x83
+                or sectors * 512 != args.expected_data_gb * 1000000000
+                or (start + sectors) * 512 >= capacity):
+            raise RuntimeError("installed data partition capacity or unallocated space is wrong")
+        print(f"PASS p4 is {args.expected_data_gb} GB; remaining space unallocated", flush=True)
 
     vm = VM("installed", attach(other))
     vms.append(vm)

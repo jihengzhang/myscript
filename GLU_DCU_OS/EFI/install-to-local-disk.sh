@@ -14,6 +14,7 @@ PAYLOAD=${WR6_INSTALL_PAYLOAD:-/installer-payload}
 NORMAL_INITRAMFS=wrl-initramfs-3.10.62.cpio.gz
 ESP_START_512=2048
 ESP_SIZE_512=1048576
+G_SIZE_512=19531250 # 10 GB in 512-byte sectors.
 MIN_DISK_SECTORS=100000000
 
 say()
@@ -119,11 +120,14 @@ copy_tree()
   fi
   writer_pid=$!
 
-  if tar --numeric-owner --same-owner --same-permissions -xpf "$fifo" -C "$target_dir"; then
+  say "Copy activity: each dot represents another 10 MiB of archive data."
+  if tar --checkpoint=1024 --checkpoint-action=dot \
+    --numeric-owner --same-owner --same-permissions -xpf "$fifo" -C "$target_dir"; then
     extract_status=0
   else
     extract_status=$?
   fi
+  printf '\n'
   if wait "$writer_pid"; then
     create_status=0
   else
@@ -137,8 +141,8 @@ copy_tree()
 cleanup()
 {
   cleanup_failed=0
-  for mount_dir in "$WORK/esp" "$WORK/root/usr/g" "$WORK/root"; do
-    if grep -F " $mount_dir " /proc/mounts >/dev/null 2>&1; then
+  for mount_dir in "$WORK/esp" "$WORK/root/usr/g" "$WORK/root" "$WORK/backup"; do
+    if mountpoint -q "$mount_dir"; then
       if ! umount "$mount_dir"; then
         say "WARNING: could not unmount $mount_dir" >&2
         cleanup_failed=1
@@ -160,7 +164,7 @@ cleanup()
 }
 
 for command_name in awk basename blockdev cat chown chmod cp dumpe2fs e2fsck \
-  grep mkdir mkfifo mkfs.ext3 mkfs.vfat mount mv partprobe readlink rm \
+  grep ln mkdir mkfifo mkfs.ext3 mkfs.vfat mount mountpoint mv partprobe readlink rm \
   sfdisk sed sleep sync tar umount
 do
   require_command "$command_name"
@@ -169,6 +173,11 @@ tar_version=$(tar --version 2>&1) || fail "cannot query tar capabilities"
 case "$tar_version" in
   *"GNU tar"*) ;;
   *) fail "GNU tar is required for metadata-preserving file copy" ;;
+esac
+tar_help=$(tar --help) || fail "cannot query tar options"
+case "$tar_help" in
+  *--checkpoint-action*) ;;
+  *) fail "GNU tar checkpoint support is required for copy activity" ;;
 esac
 
 [ -b "$SOURCE_ROOT_DEVICE" ] || fail "source root device is not a block device"
@@ -264,8 +273,10 @@ case "$source_root_sectors" in
 esac
 ROOT_SIZE=$(((source_root_sectors + sector_scale - 1) / sector_scale))
 alignment=$((ESP_START_512 / sector_scale))
-G_START=$(((ROOT_START + ROOT_SIZE + alignment - 1) / alignment * alignment))
-[ $((sectors / sector_scale)) -gt "$G_START" ] \
+BACKUP_START=$(((ROOT_START + ROOT_SIZE + alignment - 1) / alignment * alignment))
+G_START=$(((BACKUP_START + ROOT_SIZE + alignment - 1) / alignment * alignment))
+G_SIZE=$(((G_SIZE_512 + sector_scale - 1) / sector_scale))
+[ $((sectors / sector_scale)) -ge $((G_START + G_SIZE)) ] \
   || fail "target is too small for the planned partitions"
 
 root_parent=$(block_parent "$SOURCE_ROOT_DEVICE") || fail "cannot identify the source root disk"
@@ -295,9 +306,10 @@ say "Serial: $serial"
 say "Capacity: $sectors 512-byte sectors; logical sector size: $sector_size bytes"
 say "Planned MBR layout:"
 say "  p1: EFI FAT32, type 0xEF, 512 MiB"
-say "  p2: WR6 root ext3, type 0x83, same capacity as source root ($source_root_sectors 512-byte sectors)"
-say "  p3: /usr/g ext3, type 0x83, remaining space"
-say "The source root capacity is preserved (rounded up to a target logical sector if needed); /usr/g will use the remaining disk."
+say "  p2: OS-A ext3, type 0x83, source root capacity ($source_root_sectors 512-byte sectors)"
+say "  p3: OS-B ext3, type 0x83, same capacity as OS-A"
+say "  p4: shared /usr/g ext3, type 0x83, 10 GB ($G_SIZE logical sectors)"
+say "  Remaining disk space is left unallocated."
 
 if [ "$action" = 2 ]; then
   sfdisk_help=$(sfdisk --help 2>&1) || fail "cannot query sfdisk capabilities"
@@ -318,7 +330,7 @@ if [ "$action" = 2 ]; then
       ;;
   esac
   for required_path in "$PAYLOAD/BOOTX64.EFI" "$PAYLOAD/$NORMAL_INITRAMFS" \
-    "$PAYLOAD/grub.cfg"
+    "$PAYLOAD/grub.cfg" "$PAYLOAD/ab-menu.sh" "$PAYLOAD/update_os.sh" "$PAYLOAD/update-busybox"
   do
     [ -s "$required_path" ] || fail "installer payload is empty: $required_path"
   done
@@ -352,7 +364,7 @@ fi
 
 WORK=/tmp/wrl-install.$$
 mkdir -m 700 "$WORK" || fail "cannot create temporary work directory"
-mkdir "$WORK/root" "$WORK/g" "$WORK/esp"
+mkdir "$WORK/root" "$WORK/backup" "$WORK/g" "$WORK/esp"
 trap cleanup EXIT
 trap 'say "Installer interrupted." >&2; exit 1' HUP INT TERM
 
@@ -362,7 +374,8 @@ if [ "$partitioner" = legacy ]; then
   sfdisk -uS "$target" <<EOF
 $ESP_START,$ESP_SIZE,ef,*
 $ROOT_START,$ROOT_SIZE,83
-$G_START,,83
+$BACKUP_START,$ROOT_SIZE,83
+$G_START,$G_SIZE,83
 EOF
 else
   sfdisk --wipe always "$target" <<EOF
@@ -371,7 +384,8 @@ unit: sectors
 
 start=$ESP_START, size=$ESP_SIZE, type=ef, bootable
 start=$ROOT_START, size=$ROOT_SIZE, type=83
-start=$G_START, type=83
+start=$BACKUP_START, size=$ROOT_SIZE, type=83
+start=$G_START, size=$G_SIZE, type=83
 EOF
 fi
 blockdev --rereadpt "$target" || fail "kernel could not reread the target partition table"
@@ -384,19 +398,23 @@ case "$target_name" in
 esac
 esp_part="${part_prefix}1"
 root_part="${part_prefix}2"
-g_part="${part_prefix}3"
-for partition in "$esp_part" "$root_part" "$g_part"; do
+backup_part="${part_prefix}3"
+g_part="${part_prefix}4"
+for partition in "$esp_part" "$root_part" "$backup_part" "$g_part"; do
   [ -b "$partition" ] || fail "partition device did not appear: $partition"
 done
 
 say "Creating filesystems..."
 mkfs.vfat -F 32 -n EFI "$esp_part"
-mkfs.ext3 -F -L wrl-root "$root_part"
-mkfs.ext3 -F -L usr-g "$g_part"
+mkfs.ext3 -F -L glu-os-a "$root_part"
+mkfs.ext3 -F -L glu-os-b "$backup_part"
+mkfs.ext3 -F -L /usr/g "$g_part"
 target_root_uuid=$(dumpe2fs -h "$root_part" 2>/dev/null | awk -F: '$1 == "Filesystem UUID" { gsub(/[[:space:]]/, "", $2); print $2 }')
 target_g_uuid=$(dumpe2fs -h "$g_part" 2>/dev/null | awk -F: '$1 == "Filesystem UUID" { gsub(/[[:space:]]/, "", $2); print $2 }')
+target_backup_uuid=$(dumpe2fs -h "$backup_part" 2>/dev/null | awk -F: '$1 == "Filesystem UUID" { gsub(/[[:space:]]/, "", $2); print $2 }')
 [ -n "$target_root_uuid" ] || fail "could not read the new root UUID"
 [ -n "$target_g_uuid" ] || fail "could not read the new /usr/g UUID"
+[ -n "$target_backup_uuid" ] || fail "could not read the new OS-B UUID"
 
 mount -t ext3 "$root_part" "$WORK/root"
 mkdir -p "$WORK/root/usr/g" "$WORK/root/dev" "$WORK/root/proc" \
@@ -413,6 +431,22 @@ else
 fi
 say "Copying the source /usr/g filesystem (read-only source)..."
 copy_tree /usr/g "$WORK/root/usr/g" no
+mkdir -p "$WORK/root/usr/g/update/boot" "$WORK/root/usr/g/update/tools"
+cp "$PAYLOAD/update_os.sh" "$PAYLOAD/ab-menu.sh" "$WORK/root/usr/g/update/"
+chmod 0755 "$WORK/root/usr/g/update/update_os.sh" "$WORK/root/usr/g/update/ab-menu.sh"
+cp "$PAYLOAD/update-busybox" "$WORK/root/usr/g/update/tools/busybox"
+chmod 0755 "$WORK/root/usr/g/update/tools/busybox"
+"$WORK/root/usr/g/update/tools/busybox" --list > "$WORK/applets" || fail "cannot list update tools"
+while IFS= read -r applet; do
+  case "$applet" in
+    busybox) continue ;;
+    ''|.|..|*/*) fail "invalid update applet name" ;;
+  esac
+  ln -s busybox "$WORK/root/usr/g/update/tools/$applet"
+done < "$WORK/applets"
+sh "$PAYLOAD/ab-menu.sh" "$target_root_uuid" "$target_backup_uuid" "$target_g_uuid" A \
+  > "$WORK/root/usr/g/update/boot/grub.cfg" || fail "cannot generate the A/B boot menu"
+cp "$PAYLOAD/$NORMAL_INITRAMFS" "$WORK/root/boot/$NORMAL_INITRAMFS"
 
 say "Updating the installed /etc/fstab..."
 if [ -e "$WORK/root/etc/fstab.pre-local-install" ]; then
@@ -432,22 +466,43 @@ chown 0:0 "$WORK/root/etc/fstab.new"
 chmod 0644 "$WORK/root/etc/fstab.new"
 mv "$WORK/root/etc/fstab.new" "$WORK/root/etc/fstab"
 
-say "Checking the copied filesystems..."
 umount "$WORK/root/usr/g"
+mount -t ext3 "$backup_part" "$WORK/backup"
+say "Copying OS-A to the initial OS-B backup..."
+copy_tree "$WORK/root" "$WORK/backup" yes
+if [ -L "$WORK/root/tmp" ]; then
+  cp -P "$WORK/root/tmp" "$WORK/backup/tmp"
+else
+  mkdir -m 1777 "$WORK/backup/tmp"
+fi
+sed "s/$target_root_uuid/$target_backup_uuid/g" "$WORK/backup/etc/fstab" \
+  > "$WORK/backup/etc/fstab.new" || fail "cannot generate OS-B fstab"
+chown 0:0 "$WORK/backup/etc/fstab.new"
+chmod 0644 "$WORK/backup/etc/fstab.new"
+mv "$WORK/backup/etc/fstab.new" "$WORK/backup/etc/fstab"
+umount "$WORK/backup"
+
+say "Checking the copied filesystems..."
 umount "$WORK/root"
 e2fsck -fn "$root_part"
+e2fsck -fn "$backup_part"
 e2fsck -fn "$g_part"
 
 say "Installing the EFI loader, target menu, and normal initramfs..."
 mount -t vfat "$esp_part" "$WORK/esp"
 mkdir -p "$WORK/esp/EFI/BOOT"
 cp "$PAYLOAD/BOOTX64.EFI" "$WORK/esp/EFI/BOOT/BOOTX64.EFI"
-cp "$PAYLOAD/$NORMAL_INITRAMFS" "$WORK/esp/EFI/BOOT/$NORMAL_INITRAMFS"
-sed \
--e '/^menuentry "Install to local disk/,/^}/d' \
-  -e "s/$SOURCE_ROOT_UUID/$target_root_uuid/g" \
-  -e 's/^set default=.*/set default=0/' -e 's/^set timeout=.*/set timeout=3/' \
-  "$PAYLOAD/grub.cfg" > "$WORK/esp/EFI/BOOT/grub.cfg"
+cat > "$WORK/esp/EFI/BOOT/grub.cfg" <<EOF
+insmod part_msdos
+insmod ext2
+insmod search_fs_uuid
+search --no-floppy --fs-uuid --set=data $target_g_uuid
+if [ -f (\$data)/update/boot/grub.cfg ]; then
+  configfile (\$data)/update/boot/grub.cfg
+fi
+EOF
+sh "$PAYLOAD/ab-menu.sh" "$target_root_uuid" "$target_backup_uuid" "$target_g_uuid" A \
+  >> "$WORK/esp/EFI/BOOT/grub.cfg" || fail "cannot generate fallback boot entries"
 grep -F "root=UUID=$target_root_uuid" "$WORK/esp/EFI/BOOT/grub.cfg" \
   >/dev/null || fail "generated target GRUB menu does not reference the target root UUID"
 if grep -F 'Install to local disk' "$WORK/esp/EFI/BOOT/grub.cfg" >/dev/null; then

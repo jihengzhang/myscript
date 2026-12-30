@@ -91,7 +91,8 @@ if bash "$test_dir/extract.sh" 2>/dev/null; then
   cmp "$dir/gui.tcl" "$test_dir/extracted/gui.tcl" &&
     cmp "$dir/img-writer.sh" "$test_dir/extracted/img-writer.sh" || die '打包内容不一致'
   for name in EFI/build-install-image.sh EFI/build-initramfs.sh EFI/build-install-initramfs.sh \
-    EFI/install-to-local-disk.sh EFI/grub-glu-5332268-5r6.cfg EFI/BOOT/BOOTX64.EFI \
+    EFI/install-to-local-disk.sh EFI/update_os.sh EFI/ab-menu.sh \
+    EFI/grub-glu-5332268-5r6.cfg EFI/BOOT/BOOTX64.EFI \
     initramfs/init initramfs/install-init xorg-fbdev.patch EFI/installer-version glu-no-host.patch \
     GLU_Diagnosis/src/busybox/busybox-i386 touch/glu-touch; do
     cmp "$dir/../GLU_DCU_OS/$name" "$test_dir/extracted/GLU_DCU_OS/$name" || die "构建素材不一致：$name"
@@ -218,6 +219,9 @@ cat > "$test_dir/pkexec" <<EOF
 #!/bin/sh
 printf '%s\n' "\$@" > "$test_dir/args"
 [ -e "$test_dir/deny" ] && { echo 'authorization declined' >&2; exit 126; }
+if [ "\$2" = "$test_dir/mock-builder.sh" ] && [ ! -e "$test_dir/no-output" ]; then
+  cp "\$3" "\$4"
+fi
 case "\$3" in
 --read-multi)
   cat "$test_dir/multisrc.img"
@@ -484,21 +488,44 @@ puts "PASS: 界面的烧录和读取流程，取消、成功和授权失败处�
 # 构建入口传递源文件、输出路径和显示选项，不连接任何真实设备。
 set installerBuilder [file join $dir mock-builder.sh]
 close [open $installerBuilder w]
-set stream [open [file join $dir installer-version] w]; puts $stream 7; close $stream
+set stream [open [file join $dir installer-version] w]; puts $stream 8; close $stream
 loadImage [file join $dir small.img]
+set buildSource $imagePath
 set output [file join $dir installer.img]
 proc tk_getSaveFile {args} { set ::initialName [dict get $args -initialfile]; return $::output }
 set answer yes
 set args [runArgs buildInstaller]
-check {$initialName eq "small_install_debugui_v7.img"} "默认文件名未带版本号"
-check {[string match "*/bin/bash\n$installerBuilder\n$imagePath\n$output\nfbdev\ndebug-ui" $args]} "构建参数错误"
+check {$initialName eq "small_install_debugui_v8.img"} "默认文件名未带版本号"
+check {[string match "*/bin/bash\n$installerBuilder\n$buildSource\n$output\nfbdev\ndebug-ui" $args]} "构建参数错误"
 check {$statusText eq "完成：已生成镜像" && [dict get [lindex $boxes end] -icon] eq "info"} "构建完成状态错误"
+check {$imagePath eq $output && $mode eq "disk" && [file exists $output]} "构建完成未选中新镜像和整盘模式"
+check {[string trim [exec cat $lastImageFile]] eq $output} "构建完成未记住新镜像"
+check {[dict get [lindex $boxes 2] -title] eq "构建 GLU v8 安装测试镜像" &&
+       [string match "*OS-A（Main）*OS-B（Backup）*10 GB*剩余硬盘空间不分配*" [dict get [lindex $boxes 2] -detail]]} "构建确认未说明版本和 A/B 布局"
+file delete $output
+loadImage $buildSource
 set answer no
 check {[runArgs buildInstaller] eq ""} "取消构建确认后仍启动进程"
 close [open $output w]
 set answer yes
 check {[runArgs buildInstaller] eq "" && [string match "*输出文件已存在*" [lindex $boxes end]]} "构建时未拒绝已有输出"
 file delete $output
+set debugAnswer no
+proc tk_messageBox {args} {
+    lappend ::boxes $args
+    if {[dict get $args -title] eq "UI 调试模式"} { return $::debugAnswer }
+    return [expr {[dict exists $args -type] ? $::answer : "ok"}]
+}
+set args [runArgs buildInstaller]
+check {$initialName eq "small_install_v8.img" &&
+       [string match "*/bin/bash\n$installerBuilder\n$buildSource\n$output\nfbdev" $args]} "正常 v8 构建参数错误"
+file delete $output
+loadImage $buildSource
+close [open [file join $dir no-output] w]
+runArgs buildInstaller
+check {$statusText eq "失败" && $imagePath eq $buildSource &&
+       [string match "*未生成输出镜像*" [.f.log get 1.0 end]]} "未生成镜像时错误报告成功或改变来源"
+file delete [file join $dir no-output]
 close [open [file join $dir deny] w]
 runArgs buildInstaller
 check {$statusText eq "失败" && [dict get [lindex $boxes end] -icon] eq "error"} "构建授权失败未提示"

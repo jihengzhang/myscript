@@ -119,7 +119,7 @@ if ! chroot "$SOURCE_ROOT" /bin/sh -c 'test -x /bin/mount || test -x /bin/mount.
 fi
 
 for utility in awk basename cat chown chmod cp dumpe2fs grep mkdir mkfifo \
-  mkfs.ext3 mkfs.vfat mv partprobe readlink rm sed sfdisk sleep sync tar umount
+  mkfs.ext3 mkfs.vfat mountpoint mv partprobe readlink rm sed sfdisk sleep sync tar umount
 do
   found=no
   for directory in bin sbin usr/bin usr/sbin; do
@@ -142,6 +142,8 @@ mkdir -p "$WORK/payload"
 cp "$ROOT/BOOT/BOOTX64.EFI" "$WORK/payload/BOOTX64.EFI"
 cp "$NORMAL_INITRAMFS" "$WORK/payload/wrl-initramfs-3.10.62.cpio.gz"
 cp "$GRUB_MENU" "$WORK/payload/grub.cfg"
+cp "$ROOT/update_os.sh" "$ROOT/ab-menu.sh" "$WORK/payload/"
+cp "$ROOT/../GLU_Diagnosis/src/busybox/busybox-i386" "$WORK/payload/update-busybox"
 
 INIT_SCRIPT="$ROOT/../initramfs/install-init" \
 INSTALLER_SCRIPT="$ROOT/install-to-local-disk.sh" \

@@ -9,6 +9,7 @@ set toolDir [file dirname $backend]
 set gluDir [file join $toolDir GLU_DCU_OS]
 if {![file isdirectory $gluDir]} { set gluDir [file normalize [file join $toolDir .. GLU_DCU_OS]] }
 set installerBuilder [file join $gluDir EFI build-install-image.sh]
+set installerOutput ""
 
 set mode disk
 set imagePath ""
@@ -1163,8 +1164,8 @@ proc buildInstaller {} {
         set stream [open $versionFile r]
         set version [string trim [read $stream]]
         close $stream
-    }] || $version eq ""} {
-        alert "缺少安装器版本文件，请使用完整安装包。"
+    }] || ![regexp {^[1-9][0-9]*$} $version]} {
+        alert "安装器版本文件缺失或无效，请使用完整安装包。"
         return
     }
     set display [tk_messageBox -parent . -type yesnocancel -default yes -icon question \
@@ -1174,7 +1175,7 @@ proc buildInstaller {} {
     set config [expr {$display eq "yes" ? "fbdev" : "original"}]
     set debug [tk_messageBox -parent . -type yesnocancel -default no -icon warning \
         -title "UI 调试模式" -message "是否启用 GLC_DEBUG 独立调试模式（仅用于测试）？" \
-        -detail "选择“是”会跳过 OS/设备版本匹配检查，不等待 OC/固件下载，直接显示应用界面；安装到本地盘后仍然有效。选择“否”保留正常检查。"]
+        -detail "默认选“否”：当前安装器已包含无网卡免等待和 CJ 机型识别，不需要 GLC_DEBUG。选择“是”会跳过 OS/设备版本匹配检查，不等待 OC/固件下载，直接显示应用界面；安装到本地盘后仍然有效。"]
     if {$debug eq "cancel"} return
     set suffix [expr {$debug eq "yes" ? "_install_debugui_v$version" : "_install_v$version"}]
     set output [tk_getSaveFile -parent . -title "保存新的 GLU 安装镜像（不能覆盖已有文件）" \
@@ -1188,16 +1189,17 @@ proc buildInstaller {} {
         return
     }
     set answer [tk_messageBox -parent . -type yesno -default no -icon warning \
-        -title "构建 GLU 安装测试镜像" \
+        -title "构建 GLU v$version 安装测试镜像" \
         -message "仅支持已验证的 GLU5332266-5-CF5332268-5R6 原始镜像。" \
-        -detail "来源：$source\n输出：$output\n调试模式：[expr {$debug eq "yes" ? "启用" : "未启用"}]\n\n镜像包含独立日志分区，会记录安装过程和硬件信息。需要管理员授权、约 4 GiB 空间及支持硬链接的输出文件系统（建议本地 ext4）。原文件不会修改，不会直接写入 U 盘。用安装盘安装时会清空所选目标磁盘。继续？"]
+        -detail "安装器版本：v$version\n来源：$source\n输出：$output\n调试模式：[expr {$debug eq "yes" ? "启用" : "未启用"}]\n\n安装 U 盘：一份源 OS、/usr/g、GLUBOOT、GLULOG。\n安装后的本地硬盘：EFI、OS-A（Main）、OS-B（Backup）、共享 /usr/g（10 GB）。\n剩余硬盘空间不分配；OS-A / OS-B 容量不变。\n复制时显示动态点号；更新脚本部署到 /usr/g/update。\n\n需要管理员授权、约 4 GiB 空间及支持硬链接的输出文件系统（建议本地 ext4）。原文件不会修改，不会直接写入 U 盘。用安装盘安装时会清空所选目标磁盘。继续？"]
     if {$answer ne "yes"} return
+    set ::installerOutput $output
     setBusy 1
-    logLine "开始构建 GLU 安装测试镜像：$output"
+    logLine "开始构建 GLU v$version 安装测试镜像：$output"
     set command [list pkexec /bin/bash $::installerBuilder $source $output $config]
     if {$debug eq "yes"} { lappend command debug-ui }
-    runBackend $command {} "GLU 安装测试镜像已生成。" \
-        "输出：$output\n请先在隔离环境验证；安装会清空目标磁盘。" "构建失败，请查看日志。" {} {}
+    runBackend $command {} "GLU v$version 安装测试镜像已生成。" \
+        "输出：$output\n已选中新镜像，可使用“整盘”烧录。\nU 盘仍是一份源 OS；安装到本地硬盘后才有 OS-A / OS-B。\n请先在隔离环境验证；安装会清空目标磁盘。" "构建失败，请查看日志。" {} {}
 }
 
 proc missingTarget {} {
@@ -1487,7 +1489,16 @@ proc readBackend {channel success successDetail failure} {
     if {![eof $channel]} return
     fconfigure $channel -blocking 1
     set failed [catch {close $channel} reason]
+    if {!$failed && $::isBuild && ![file isfile $::installerOutput]} {
+        set failed 1
+        set reason "构建进程未生成输出镜像：$::installerOutput"
+    }
     if {!$failed && $::checksum ne ""} {
+        if {$::isBuild} {
+            set ::mode disk
+            loadImage $::installerOutput
+            remember $::lastImageFile $::imagePath
+        }
         # 读取成功后显示新镜像的分区并记住它。
         if {$successDetail eq $::imagePath} {
             loadImage $::imagePath

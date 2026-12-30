@@ -1,0 +1,24 @@
+#!/bin/sh
+PATH=/bin:/sbin
+export PATH
+mount -t proc proc /proc || exit 1
+mount -t sysfs sysfs /sys || exit 1
+mount -t devtmpfs devtmpfs /dev || exit 1
+read -r cmdline < /proc/cmdline
+root_tag= data_tag=
+for arg in $cmdline; do
+  case "$arg" in
+    root=UUID=*) root_tag=${arg#root=} ;;
+    ab_test_data=UUID=*) data_tag=${arg#ab_test_data=} ;;
+  esac
+done
+case "$root_tag:$data_tag" in UUID=*:UUID=*) ;; *) exit 1 ;; esac
+sleep 2
+rootdev=$(findfs "$root_tag") || exit 1
+datadev=$(findfs "$data_tag") || exit 1
+mount -t ext3 "$rootdev" /newroot || exit 1
+mount -t ext3 "$datadev" /newroot/usr/g || exit 1
+mount --move /proc /newroot/proc || exit 1
+mount --move /sys /newroot/sys || exit 1
+mount --move /dev /newroot/dev || exit 1
+exec /bin/busybox switch_root /newroot /bin/sh -c 'echo AB_TEST_READY; exec /bin/sh'

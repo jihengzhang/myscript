@@ -41,7 +41,8 @@ EOF
     printf '__IMG_WRITER_EOF__\n'
   done
   for name in EFI/build-install-image.sh EFI/build-initramfs.sh EFI/build-install-initramfs.sh \
-    EFI/install-to-local-disk.sh EFI/grub-glu-5332268-5r6.cfg EFI/installer-version \
+    EFI/install-to-local-disk.sh EFI/update_os.sh EFI/ab-menu.sh \
+    EFI/grub-glu-5332268-5r6.cfg EFI/installer-version \
     initramfs/init initramfs/install-init; do
     printf 'mkdir -p -- "$work/GLU_DCU_OS/%s"\n' "$(dirname -- "$name")"
     printf 'cat > "$work/GLU_DCU_OS/%s" <<'\''__IMG_WRITER_EOF__'\''\n' "$name"

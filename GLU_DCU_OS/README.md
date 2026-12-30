@@ -368,9 +368,9 @@ sudo -A umount "$SOURCE_ROOT"
 sudo -A losetup -d "$LOOP"
 ```
 
-### 目标盘布局与安装行为
+### 目标盘布局与安装行为（v1–v6 历史）
 
-当前脚本针对新的 64GB 级本地磁盘，使用 MBR + FAT32 EFI，不执行整盘 `dd`。EFI 分区为 512 MiB；根分区容量从当前源根分区读取并按原容量创建（若目标逻辑扇区较大，则向上取整到整扇区）；`/usr/g` 使用剩余空间。分区起点按 1 MiB 对齐，并根据目标盘逻辑扇区大小调整扇区数：
+v1–v6 脚本针对新的 64GB 级本地磁盘，使用 MBR + FAT32 EFI，不执行整盘 `dd`。EFI 分区为 512 MiB；根分区容量从当前源根分区读取并按原容量创建（若目标逻辑扇区较大，则向上取整到整扇区）；`/usr/g` 使用剩余空间。分区起点按 1 MiB 对齐，并根据目标盘逻辑扇区大小调整扇区数。当前 v7 的四分区布局见后面的 A/B OS 更新章节，以下三分区表仅记录旧版：
 
 | 分区 | 布局 | 用途 |
 | --- | --- | --- |
@@ -447,10 +447,203 @@ QEMU/OVMF 测试通过：无触摸屏回退键盘、触摸退出、触摸设备�
 - 安装和退出按钮高度缩小一半，退出按钮改为绿色；兼容的 framebuffer 上四角为半径 5 像素的圆角，触摸范围与圆角一致。无法使用 framebuffer 时记录原因并显示方角按钮；写入 framebuffer 出错时回退键盘菜单。
 - 长按进度更新和选盘切换不再反复清空整个屏幕，以减少闪烁；真实屏幕上的效果仍需验证。
 - 安装成功后先同步并卸载来源文件系统，再显示 `Remove the USB Disk then push the button to restart`。拔出安装 U 盘后点击 `Tap to Restart`；U 盘仍连接时不会重启。触摸不可用时可用键盘确认。
-- `EFI/installer-version` 为 `6`。镜像 `GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33_install_v6.img`，SHA-256 `fed221badf9ffb969524bf0464ea6a6bf089dca0fdfcebcd0f726a5c31bac7db`。
+- v6 构建时 `EFI/installer-version` 为 `6`。镜像 `GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33_install_v6.img`，SHA-256 `fed221badf9ffb969524bf0464ea6a6bf089dca0fdfcebcd0f726a5c31bac7db`。
 - QEMU/OVMF 验证了按钮颜色、尺寸、四角像素、圆角外触摸不安装、连续画面采样、空位及多盘选择、长按取消和断连；完整安装后验证源文件系统卸载、未拔盘时阻止重启、拔盘后点击重启，另从已安装的虚拟盘启动并显示应用界面。打包测试通过。
 
 用户实机视频显示触摸选盘及长按安装，照片显示安装完成；**v6 的圆角、闪烁改善及拔盘重启尚未在实机验证。** QEMU 使用虚拟 tablet，不能证明实体触摸坐标和固件启动顺序；GRUB 本身不支持此触摸界面。先核对屏幕上选中的硬盘及数据备份，长按安装会清空整盘。
+
+### v8：本地共享数据分区固定 10 GB
+
+按当前测试方案，v8 将**安装后的本地硬盘** p4 `/usr/g` 固定为 10 GB（十进制，10,000,000,000 字节；512 字节逻辑扇区时为 19,531,250 扇区）。EFI、OS-A、OS-B 容量不变；剩余硬盘空间保留未分配，不扩展到 `/usr/g`。更大的逻辑扇区会向上取整到整扇区，旧 WR6 分区工具仍仅支持 512 字节逻辑扇区。
+
+安装 U 盘的来源 `/usr/g` 仍约 781 MB，USB 镜像大小不变。v8 继承 v7 的动态复制点号、双 OS 更新和手动 Backup；不在线调整已安装 v7 的分区。使用 v8 重新安装会清空目标整盘。
+
+图形构建入口和单文件烧录工具同步到 v8：确认框说明 10 GB 和未分配空间，构建成功后自动选中新镜像并切到整盘模式。关闭旧工具窗口，重新运行更新后的工具，选择原始源镜像后构建；不要选择旧的安装镜像作为构建来源。
+
+**本次提交状态（2026-12-30）**：v8 分区逻辑、UI、打包素材及容量断言已修改，`burn_usb/test.sh` 通过（含普通/调试构建参数、自动选择输出、取消、缺少输出和授权失败）。v8 镜像构建被中断，尚未生成最终 v8 IMG，尚未运行固定 10 GB 布局的完整 QEMU 安装或实机验证；下文 v7 成功记录不能替代 v8 验证。此提交是可继续开发的阶段性版本，不是已认证的 v8 安装镜像。
+
+### 另一台电脑接续开发
+
+#### 必须携带的素材
+
+代码、设计说明、触摸助手、GRUB EFI、BusyBox 及源码资料、构建补丁和可复用测试脚本随 GLU 分支保存。以下大文件被 [`.gitignore`](.gitignore) 排除，**仅克隆仓库不会得到它们**；需另行从受信任的原始介质复制，不要将系统包或测试日志自动上传到公共下载服务。
+
+| 外部素材 | 放置位置与校验 |
+| --- | --- |
+| 原始 GLU 镜像（不是安装镜像） | `GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33.img`；SHA-256 `b80a887a5097bd011ce3333790ee3a1ba0f6fa3a6b3095f10b624443634630f8` |
+| 编译器生成的完整 WR6 根文件系统包 | `GLU/intel-x86-32-glibc-std-sato-standard-dist.tar.bz2`；本轮测试包 SHA-256 `d0510a383d13d46e14c4d0b3b8d19a10ebbb84eee3250cd8b951b83c59cde38b`，404,825,239 字节 |
+| 已生成的安装 IMG（可选） | 不随 Git 保存；若复制 v7 成功版本，核对下节 SHA-256。v8 应重新构建、验证并记录自己的 SHA-256，不能沿用 v7 哈希 |
+
+编译包校验值仅追溯本轮测试产物，不证明发布方身份；后续新版本需使用可信构建流程给出的新校验值。原始 IMG 的限制则是构建器的强制安全检查，不能通过随意改哈希来支持另一份镜像。BusyBox 及 Wind River 组件的分发许可要求见本 README 的诊断工具说明。
+
+#### 模块和设计职责
+
+| 文件 | 职责 |
+| --- | --- |
+| [EFI/installer-version](EFI/installer-version) | 当前安装器版本 `8`；决定 UI 默认输出名 |
+| [EFI/build-install-image.sh](EFI/build-install-image.sh) | 校验固定源 IMG，在私有副本回放日志、打补丁、构建 initramfs、生成 USB EFI/日志分区并回读检查 |
+| [EFI/build-install-initramfs.sh](EFI/build-install-initramfs.sh) | 把安装器、更新脚本、菜单生成器、正常 initramfs、GRUB 和更新用 BusyBox 放入安装 payload |
+| [initramfs/install-init](initramfs/install-init) | 来源检查、日志、触摸/键盘选择、调用安装器、安装后安全拔盘与重启；不是正常 OS 的触摸驱动 |
+| [touch/glu-touch.c](touch/glu-touch.c) | 32 位静态触摸助手，处理磁盘槽、长按、圆角及重绘；修改后需重建 `touch/glu-touch` |
+| [EFI/install-to-local-disk.sh](EFI/install-to-local-disk.sh) | 目标盘身份及占用检查、四分区、初始 A/B 复制、独立 UUID/fstab、部署共享更新工具和 EFI 引导 |
+| [EFI/ab-menu.sh](EFI/ab-menu.sh) | 唯一 A/B 菜单生成器，生成 UUID 元数据及 Main/Backup 启动项 |
+| [EFI/update_os.sh](EFI/update_os.sh) | 在已安装系统中更新非当前 OS；验证成功后才提交新的共享启动菜单 |
+| [burn_usb/gui.tcl](../burn_usb/gui.tcl)、[pack.sh](../burn_usb/pack.sh) | UI 构建入口及单文件打包；不是另一套安装实现，使用同一组当前脚本 |
+| [tests/qemu-touch-install.py](tests/qemu-touch-install.py) | 虚拟触摸完整安装、安全行为及可选 p4 实际容量断言 |
+| [tests/prepare-ab-test.sh](tests/prepare-ab-test.sh)、[qemu-ab-update.py](tests/qemu-ab-update.py) | 新建虚拟磁盘副本，实际包更新、失败路径及 EFI Main/Backup 应用启动验证 |
+| [tests/ab-test-init](tests/ab-test-init) | 仅为虚拟机更新测试提供根 shell；禁止部署到实体系统 |
+
+正常 OS 是 WR6/Linux 3.10.62 的 32 位用户空间；EFI GRUB 是 x86-64。构建主机必须能执行源镜像里的 32 位程序；只看主机 `uname` 不足以确认这一点。安装器使用来源系统的旧版 GNU tar、util-linux 和 ext3 工具，不能假定现代命令参数在 WR6 可用。
+
+#### A/B 引导与提交点
+
+```text
+UEFI -> p1 /EFI/BOOT/BOOTX64.EFI
+     -> p1 /EFI/BOOT/grub.cfg（固定 dispatcher）
+     -> 按 DATA UUID 搜索 p4
+     -> p4 /update/boot/grub.cfg（Main / Backup）
+     -> 按槽 UUID 启动对应 root /boot/bzImage + 正常 initramfs
+```
+
+每个槽的根文件系统内存放自己的 `/boot`，EFI 分区不是共享内核目录。共享菜单保存 `# GLU_AB_V1`、`# SLOT_A`、`# SLOT_B`、`# DATA`、`# DEFAULT A|B` 元数据；Main 始终为第一项，GRUB `default=0`，另一槽为 Backup。固定 EFI 文件内还保留初始 A/B 菜单，供共享菜单缺失时使用；**这不等于自动检测应用启动失败或自动回退**。
+
+更新先检查当前槽必须是 Main，A/B/data 必须同盘且分别是 p2/p3/p4，数据区必须读写挂载，非当前槽不能挂载、作为 swap 或被存储层占用。取得 `.update-lock` 后在数据区建立 0700 私有工作目录并复制包，验证 SHA-256、压缩完整性、成员路径和当前内核，再格式化备用槽且保持其 UUID。解包排除 `/usr/g`、虚拟目录和 `/tmp`，恢复 fstab、Xorg、临时目录链接和匹配 initramfs；检查启动程序、卸载和 ext3 后，保存旧菜单与记录，最后在共享 ext3 内 rename 新菜单并同步。
+
+**菜单 rename 是启动偏好的提交点。**不用 FAT 上的反复 selector 重写，也不依赖 `grubenv` 启动计数。失败时 Main 不切换，但已格式化的备用槽可能不完整，不能把它当作仍可用的旧备份。工作目录卸载失败会保留目录和锁并报错；先确认没有更新进程、挂载和 I/O，再由维护人员处理，不能直接删除锁重跑。只有更新工具自身的私有副本自动清理，上传包仍保留。
+
+首版不实现自动回退、Backup 自动提升为 Main、跨内核更新或共享应用更新；从 Backup 启动时拒绝再次更新。应用功能和共享数据兼容性由重启后的测试确认，文件系统检查不代表应用认证。SSH 更新还依赖目标网卡驱动、SSH 服务和权限；当前 I225 缺驱动的问题没有被本次安装器修改解决。
+
+#### 新电脑的复现顺序
+
+在 Linux x86-64 主机上取得 GLU 分支：
+
+```sh
+git clone --branch GLU --single-branch git@github.com:jihengzhang/myscript.git
+cd myscript
+```
+
+若已有干净的 GLU 工作树，可用 `git pull --ff-only` 更新。准备前述外部素材并核对校验值。主机需 Bash、Tk 8.6/wish、桌面 polkit/pkexec、util-linux、e2fsprogs、dosfstools、cpio、gzip、patch；QEMU 测试另需 KVM 权限、QEMU、OVMF、Python 3、pexpect 和 Pillow。无图形会话时 UI 测试可能跳过，必须核对输出中的 `PASS`/`SKIP`，不要把跳过当作通过。
+
+以下命令从仓库根目录执行；输出和测试目录必须尚不存在，使用本地支持硬链接/属主的文件系统，并预留数十 GiB 测试空间：
+
+```sh
+# 仅在修改触摸 C 源码时需要重新编译；普通构建使用仓库内的助手。
+sh GLU_DCU_OS/touch/build.sh
+bash burn_usb/pack.sh burn_usb/img-writer.bin
+bash burn_usb/test.sh
+
+# 当前待完成步骤：构建并验证 v8，而非再次使用 v7 镜像。
+sudo -A bash GLU_DCU_OS/EFI/build-install-image.sh \
+  'GLU_DCU_OS/GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33.img' \
+  'GLU_DCU_OS/GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33_install_v8.img' fbdev
+python3 GLU_DCU_OS/tests/qemu-touch-install.py \
+  --image 'GLU_DCU_OS/GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33_install_v8.img' \
+  --work-dir /tmp/glu-touch-v8 --expected-data-gb 10
+sudo -A bash GLU_DCU_OS/tests/prepare-ab-test.sh \
+  /tmp/glu-touch-v8/other.qcow2 \
+  GLU_DCU_OS/GLU/intel-x86-32-glibc-std-sato-standard-dist.tar.bz2 \
+  /tmp/glu-ab-v8
+sudo -A python3 -u GLU_DCU_OS/tests/qemu-ab-update.py --work-dir /tmp/glu-ab-v8
+```
+
+界面路径：关闭旧窗口，运行 `bash burn_usb/img-writer.bin`，选择原始 IMG，点击“构建 GLU 安装镜像…”，一般选择 fbdev、GLC_DEBUG 否；输出默认 `_install_v8.img`。完成后自动选择新镜像，另行整盘烧录安装 U 盘。没有插入 U 盘也能构建 IMG；构建本身不操作实体目标盘。
+
+接续验证重点：v8 p4 必须恰为 10,000,000,000 字节且盘尾未分配、A/B UUID/fstab 正确、两槽可启动、来源盘不被误写、共享数据不被更新覆盖；随后在可擦除实体目标盘上验证触摸、拔盘重启、SSH 上传、A→B/B→A、手动 Backup 和应用功能。v7 的日志/截图仅保存在开发机，不随仓库；在新电脑按脚本重新生成证据。完成 v8 后补充 IMG 哈希与实际测试结果，再考虑下一轮发布。
+
+### v7：复制活动和 A/B OS 更新（历史布局）
+
+最终镜像：[GLU5332266-5-CF5332268-5R6-for_8772156-33_install_v7.img](GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33_install_v7.img)，SHA-256：
+
+```text
+afa99c608c555433d6b6927dc0bcc49ce8b277eb2baba7d00b376401f29e7f1a
+```
+
+安装的每个复制阶段显示动态 `.....`；每个点表示 GNU tar 又处理了 10 MiB 的归档数据，**不是百分比或剩余时间**。无点时也可能在处理文件元数据或等待 I/O，不据此判定死机。
+
+**安装 U 盘与本地目标盘的布局不同。** IMG 烧录工具预览的 v7 镜像仍只有一份源 OS：p1 `/`、p2 `/usr/g`、p3 `GLUBOOT`、p4 `GLULOG`。这是安装介质，不是已安装的双 OS 硬盘镜像；看到一个 OS 分区是正常的。安装器从这一份源 OS 分别复制到目标硬盘的 OS-A 和 OS-B，不需要在 U 盘重复保存两份 OS。
+
+v7 执行安装后采用以下本地盘布局（不是安装 U 盘的布局）：
+
+| 分区 | 内容 |
+| --- | --- |
+| p1 | EFI，512 MiB，固定引导入口 |
+| p2 | OS-A，与源 OS 分区容量相同 |
+| p3 | OS-B，与 OS-A 容量相同 |
+| p4 | 共享 `/usr/g`，使用剩余空间 |
+
+首次安装将相同系统复制到 A/B，两者使用不同 UUID 和对应 fstab，均包含自己的内核及正常启动 initramfs。OS-A 为 Main，OS-B 为 Backup。**必须用新安装重新建立此布局，会清空目标整盘；不支持在线迁移旧的单 OS 分区。**
+
+#### 编译包中需要更新什么
+
+[how_to_create_glu.txt](GLU/how_to_create_glu.txt) 演示的是解包完整根文件系统、调整旧 `boot/grub/menu.lst` 的内核参数，再重新打包，不是仅复制 `bzImage`。实际包中 `boot/bzImage` 是指向带版本内核文件的符号链接。
+
+| 内容 | 更新策略 |
+| --- | --- |
+| `/boot/bzImage*`、`/lib/modules` | 从包中更新；首版要求内核文件与当前系统字节一致，避免与现有 initramfs 不匹配 |
+| `/bin`、`/sbin`、`/lib`、`/usr` 等 OS 程序和库 | 重建非当前 OS 的完整根文件系统，不在当前 OS 上覆盖文件 |
+| `/etc/fstab` | 保留当前挂载配置，替换新 OS UUID，继续引用共享数据 UUID |
+| `/etc/X11/xorg.conf` | 保留当前机器的显示配置 |
+| `/tmp` | 保留当前 `/tmp -> /var/tmp -> /var/volatile/tmp` 可写临时目录布局，避免只读根系统上 Xorg 创建锁文件失败 |
+| `/boot/wrl-initramfs-3.10.62.cpio.gz` | 使用当前已验证的 initramfs；不同内核需要另行提供匹配版本 |
+| 包内 `/usr/g` | 排除，不覆盖应用、机器配置、数据或更新目录 |
+| 包内旧 GRUB `menu.lst` | 不是 UEFI 启动入口；由 A/B 菜单生成器配置实际启动项 |
+
+其他 OS 文件默认使用编译包内容，不能保证所有自定义配置或新旧应用兼容。首轮测试必须检查网络、显示、触摸和应用；“更新成功”只表示复制、启动程序检查和文件系统检查通过，不代表应用验证通过。
+
+#### 在目标机器上更新
+
+安装器会部署 [update_os.sh](EFI/update_os.sh)、[ab-menu.sh](EFI/ab-menu.sh) 和旧 WR6 缺少命令时使用的静态 BusyBox 工具到 `/usr/g/update/`。以下命令在**新安装的测试机器**上执行，不在开发电脑上执行：
+
+```sh
+cd /usr/g/update
+# 将受信任的编译包和其校验文件放在这里；校验值最好来自构建产物发布方。
+./tools/sha256sum intel-x86-32-glibc-std-sato-standard-dist.tar.bz2 \
+  > intel-x86-32-glibc-std-sato-standard-dist.tar.bz2.sha256
+./update_os.sh ./intel-x86-32-glibc-std-sato-standard-dist.tar.bz2
+```
+
+需要 root 权限。SHA-256 检查防止意外损坏，不验证发布方身份；不要用不受信任的 tar 包，也不要对损坏包重新生成校验值来绕过检查。共享数据区需有空间保存一个完整包的私有副本；新 OS 需能装入原 OS 分区，空间不足会失败，Main 不切换。
+
+#### SSH 上传和空间预留
+
+当前 v8 的共享 `/usr/g` 固定为 10 GB，足够保存此编译包、更新私有副本和现有应用；应用数据增长仍需检查实际空间。v7 曾使用目标盘剩余空间（64 GB 目标盘上约 57 GB），v8 不再如此。格式化开销和 ext3 保留空间会减少实际可用容量。烧录工具中安装 U 盘的约 781 MB `/usr/g` 是来源分区，不是安装后本地硬盘的数据分区。
+
+当前编译包为 404,825,239 字节（约 386 MiB）。更新期间同时保留上传包及私有副本，两份约 772 MiB，另有少量内核、initramfs 和检查记录；OS 解包内容写入备用 OS 分区，不占共享数据区。建议上传前 `/usr/g` 至少有 **2 GiB 可用空间**，并按需要保留的历史包及应用数据额外预留；上传完成后用 `df -h /usr/g` 再检查。更新完成会清理私有副本，但不会删除上传包。
+
+确认网卡驱动、SSH 服务和权限可用后，可先把可信编译包及构建方提供的同名 `.sha256` 文件通过 `scp` 上传到目标机器的 `/usr/g/update/`，再通过 SSH 执行前述更新命令。当前 I225 驱动缺失仍需解决，不能假定目标机器已经能远程连接。不要把新的更新包写到安装 U 盘的来源 `/usr/g`。
+
+更新步骤：
+
+1. 核对正在运行的 OS、四分区布局、共享数据挂载、非当前 OS 未挂载/未占用，并取得更新锁。
+2. 将包复制到私有工作目录，检查 SHA-256、压缩包完整性、相对路径、内核与模块目录。
+3. 仅格式化非当前 OS，保持其 UUID；解包时显示点号，排除共享数据及虚拟文件系统目录。
+4. 保留挂载、显示配置及 `/tmp` 运行时布局，放入匹配 initramfs，检查新系统可执行启动程序；卸载并执行 ext3 检查。
+5. 保存旧菜单和更新记录到 `history/`；在共享 ext3 上通过同文件系统 rename 提交新菜单。EFI 固定入口不重写；新 OS 成为 Main，旧 OS 成为 Backup。
+6. 不自动重启。手动重启验证新系统；失败时从 GRUB 选择 Backup。
+
+首次为 A→B，下次从新的 Main B 启动后更新为 B→A。从 Backup 启动时拒绝再次更新，避免破坏当前默认启动分区；需先由维护人员将已验证的备用槽设为 Main。没有启动失败自动回退机制。突然断电可能损坏正在写入的备用槽；同步和 ext3 原子 rename 降低风险，但不保证磁盘/控制器故障或断电下的数据可靠性。旧 OS 和共享应用数据没有被更新脚本覆盖，后续应用自身的数据写入仍可能影响回退兼容性。
+
+测试脚本保留在项目中：先用触摸测试安装虚拟盘，再用 [prepare-ab-test.sh](tests/prepare-ab-test.sh) 对它建立新副本并加入测试专用 initramfs，[qemu-ab-update.py](tests/qemu-ab-update.py) 验证实际包和失败路径。测试 initramfs **仅用于虚拟机测试，不可部署到实体机器**。
+
+```sh
+sudo -A bash GLU_DCU_OS/tests/prepare-ab-test.sh \
+  /path/to/touch-test/other.qcow2 \
+  GLU_DCU_OS/GLU/intel-x86-32-glibc-std-sato-standard-dist.tar.bz2 \
+  /path/to/new-ab-test-directory
+sudo -A python3 -u GLU_DCU_OS/tests/qemu-ab-update.py \
+  --work-dir /path/to/new-ab-test-directory
+```
+
+准备脚本只接受普通文件，并复制成新虚拟磁盘；测试当前工作区的更新脚本，不修改输入虚拟盘。额外需要 `cpio`、`losetup`、`sfdisk` 等工具及管理员权限。保留日志和截图，测试虚拟磁盘检查完后可清理。
+
+#### v7 验证结果
+
+- 最终镜像通过 QEMU/OVMF 完整触摸安装、空位和多盘选择、长按取消、触摸断连及键盘回退测试；安装选中的第二块虚拟盘，第一块保持未写入，拔出虚拟 USB 后点击重启，90 秒截图显示应用界面。
+- 从最终镜像安装出的共享分区回读检查：更新脚本和菜单生成器与工作区一致，静态 BusyBox 及 `sha256sum` applet 可执行。修正了重命名 BusyBox 后直接调用导致 `applet not found` 的问题；安装失败时使用 `mountpoint` 判断挂载点，避免 `/tmp` 符号链接造成卸载遗漏。
+- 使用实际 `intel-x86-32-glibc-std-sato-standard-dist.tar.bz2` 完成 A→B 和 B→A；核对当前 OS 的内核、tar、fstab、Xorg 配置、共享应用脚本和数据哨兵均未改变。更新后 `/tmp` 仍指向 `/var/tmp`，修正了编译包普通 `/tmp` 目录造成只读根系统上 Xorg 无法创建锁文件的问题。
+- 错误 SHA-256 包被拒绝；缺少启动程序的包在解包后检查失败。两种失败均不改变 Main 菜单或当前 OS、共享数据。
+- 更新后的 OS-A Main 自动启动、OS-B Backup 手动选择启动均通过正常 EFI/initramfs 启动；90 秒截图经程序检查并人工确认显示应用界面。这不是完整应用功能或实体硬件认证。
+- **实体机 A/B 安装、触摸、更新、Backup 启动及断电行为仍待验证；未增加 I225 网卡驱动，也没有自动启动失败回退。**
 
 **输出命名**：`<源文件名>_install[_debugui]_v<版本>.img`，版本取自 `EFI/installer-version`；安装器、启动菜单或构建内容有改动时递增该版本号。图形工具按此生成默认文件名，命令行构建也应沿用。早期的 `_install.img`、`_install_log.img`、`_install_log_diag.img` 和无版本号的 `_install_debugui.img` 为旧版。
 
@@ -462,7 +655,7 @@ QEMU/OVMF 测试通过：无触摸屏回退键盘、触摸退出、触摸设备�
 
 #### 可复用的 QEMU 测试
 
-`tests/qemu-journal-install.py` 模拟虚拟 USB 非正常断电，验证日志回放和键盘安装，并保存安装后启动截图。`tests/qemu-touch-install.py` 使用虚拟 USB tablet，测试 v6 的按钮圆角与高度、连续画面、三条磁盘区域和空位、触摸取消、键盘回退、误触与断连保护、多盘选择及安装后拔盘重启。截图仍须人工检查；虚拟 tablet 不能证明实际 eGalax 触摸屏兼容或坐标正确。
+`tests/qemu-journal-install.py` 模拟虚拟 USB 非正常断电，验证日志回放和键盘安装，并保存安装后启动截图。`tests/qemu-touch-install.py` 使用虚拟 USB tablet，测试按钮圆角与高度、连续画面、三条磁盘区域和空位、触摸取消、键盘回退、误触与断连保护、多盘选择及安装后拔盘重启；v7 安装时创建 A/B 分区。截图仍须人工检查；虚拟 tablet 不能证明实际 eGalax 触摸屏兼容或坐标正确。
 
 测试需要 Linux x86-64、可用的 `/dev/kvm`、`qemu-system-x86_64`、`qemu-img`、OVMF、Python 3 的 `pexpect` 和 Pillow；日志测试还需要 `dumpe2fs`。镜像须使用本项目的 GLU 安装镜像布局。指定尚不存在的工作目录；脚本只对新建目录里的镜像副本和虚拟磁盘写入，不修改输入镜像，也不使用实体目标磁盘。测试会保留日志、截图和数 GiB 至十余 GiB 的临时虚拟磁盘，检查结果后自行清理该工作目录。
 
@@ -470,10 +663,11 @@ QEMU/OVMF 测试通过：无触摸屏回退键盘、触摸退出、触摸设备�
 python3 GLU_DCU_OS/tests/qemu-journal-install.py \
   --image '/path/to/installer.img' --work-dir /tmp/glu-journal-test
 python3 GLU_DCU_OS/tests/qemu-touch-install.py \
-  --image '/path/to/installer-v6.img' --work-dir /tmp/glu-touch-test
+  --image '/path/to/installer-v8.img' --work-dir /tmp/glu-touch-test \
+  --expected-data-gb 10
 ```
 
-默认使用 `/usr/share/OVMF`；其他位置可用 `--ovmf` 指定。当前触摸测试针对 v6 的界面布局。
+默认使用 `/usr/share/OVMF`；其他位置可用 `--ovmf` 指定。当前触摸测试针对 v6/v7/v8 的界面布局。v8 加上 `--expected-data-gb 10`，从安装后的虚拟盘 MBR 核对 p4 实际字节数及盘尾未分配空间；旧版测试不加此参数。
 
 旧版自动构建脚本的 `fbdev` 和 `original` 两种选择均已使用上述原始镜像完成构建、检查和显示配置核对；新生成的 `fbdev` 镜像在断网 QEMU/OVMF 中启动到应用画面，仍提示 OS 版本不匹配。
 
