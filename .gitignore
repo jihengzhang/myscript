@@ -3,3 +3,4 @@ summary/UEFI_Summary.html
 package/sogoupinyin_4.2.1.145_amd64.deb
 
 uv-installer.sh
+.vscode/settings.json
