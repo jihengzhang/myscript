@@ -92,7 +92,8 @@ if bash "$test_dir/extract.sh" 2>/dev/null; then
     cmp "$dir/img-writer.sh" "$test_dir/extracted/img-writer.sh" || die '打包内容不一致'
   for name in EFI/build-install-image.sh EFI/build-initramfs.sh EFI/build-install-initramfs.sh \
     EFI/install-to-local-disk.sh EFI/grub-glu-5332268-5r6.cfg EFI/BOOT/BOOTX64.EFI \
-    initramfs/init initramfs/install-init xorg-fbdev.patch; do
+    initramfs/init initramfs/install-init xorg-fbdev.patch EFI/installer-version glu-no-host.patch \
+    GLU_Diagnosis/src/busybox/busybox-i386 touch/glu-touch; do
     cmp "$dir/../GLU_DCU_OS/$name" "$test_dir/extracted/GLU_DCU_OS/$name" || die "构建素材不一致：$name"
   done
   [[ -x $test_dir/extracted/GLU_DCU_OS/EFI/build-initramfs.sh ]] || die '打包后构建脚本不可执行'
@@ -483,12 +484,14 @@ puts "PASS: 界面的烧录和读取流程，取消、成功和授权失败处�
 # 构建入口传递源文件、输出路径和显示选项，不连接任何真实设备。
 set installerBuilder [file join $dir mock-builder.sh]
 close [open $installerBuilder w]
+set stream [open [file join $dir installer-version] w]; puts $stream 7; close $stream
 loadImage [file join $dir small.img]
 set output [file join $dir installer.img]
-proc tk_getSaveFile {args} { return $::output }
+proc tk_getSaveFile {args} { set ::initialName [dict get $args -initialfile]; return $::output }
 set answer yes
 set args [runArgs buildInstaller]
-check {[string match "*/bin/bash\n$installerBuilder\n$imagePath\n$output\nfbdev" $args]} "构建参数错误"
+check {$initialName eq "small_install_debugui_v7.img"} "默认文件名未带版本号"
+check {[string match "*/bin/bash\n$installerBuilder\n$imagePath\n$output\nfbdev\ndebug-ui" $args]} "构建参数错误"
 check {$statusText eq "完成：已生成镜像" && [dict get [lindex $boxes end] -icon] eq "info"} "构建完成状态错误"
 set answer no
 check {[runArgs buildInstaller] eq ""} "取消构建确认后仍启动进程"

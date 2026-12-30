@@ -201,19 +201,29 @@ say "Wind River Linux local-disk installer"
 say "Source root: $SOURCE_ROOT_DEVICE (UUID $SOURCE_ROOT_UUID)"
 say "Source /usr/g: $SOURCE_G_DEVICE (UUID $SOURCE_G_UUID)"
 say ""
-say "1) Preview the target-disk layout"
-say "2) Install WR6 and /usr/g to a local disk (ERASES the selected disk)"
-say "3) Exit and continue booting from USB"
-printf 'Select 1, 2, or 3: '
-IFS= read -r action || cancel
-case "$action" in
-  1|2) ;;
-  3) cancel ;;
-  *) fail "invalid menu selection" ;;
-esac
+# Set by the installer initramfs once the on-screen install button has been held.
+TOUCH_TARGET=${WR6_TOUCH_TARGET:-}
+if [ -n "$TOUCH_TARGET" ]; then
+  action=2
+  target_input=$TOUCH_TARGET
+  say "Confirmed on the touchscreen."
+else
+  say "1) Preview the target-disk layout"
+  say "2) Install WR6 and /usr/g to a local disk (ERASES the selected disk)"
+  say "3) Exit and continue booting from USB"
+  say 'Select 1, 2, or 3:'
+  IFS= read -r action || cancel
+  say "Selected action: $action"
+  case "$action" in
+    1|2) ;;
+    3) cancel ;;
+    *) fail "invalid menu selection" ;;
+  esac
 
-printf 'Target whole-disk device (example: /dev/sda): '
-IFS= read -r target_input || cancel
+  say 'Target whole-disk device (example: /dev/sda):'
+  IFS= read -r target_input || cancel
+fi
+say "Target requested: $target_input"
 case "$target_input" in
   /dev/*) ;;
   *) fail "enter an absolute /dev path for the whole disk" ;;
@@ -323,9 +333,22 @@ fi
 
 say ""
 say "This will destroy every partition and file on $target."
-printf 'To proceed, type exactly ERASE %s: ' "$target"
-IFS= read -r confirmation || cancel
-[ "$confirmation" = "ERASE $target" ] || cancel
+if [ -z "$TOUCH_TARGET" ]; then
+  say "To proceed, type exactly ERASE $target:"
+  IFS= read -r confirmation || cancel
+  [ "$confirmation" = "ERASE $target" ] || cancel
+else
+  [ "$target_sys" = "${WR6_TOUCH_SYSPATH:-}" ] \
+    || fail "touch-confirmed disk path changed; refusing to write"
+  [ "$(cat "$target_sys/dev")" = "${WR6_TOUCH_DEVNUM:-}" ] \
+    || fail "touch-confirmed disk device number changed; refusing to write"
+  [ "$(blockdev --getsz "$target")" = "${WR6_TOUCH_SECTORS:-}" ] \
+    || fail "touch-confirmed disk size changed; refusing to write"
+  [ "$model" = "${WR6_TOUCH_MODEL-}" ] \
+    || fail "touch-confirmed disk model changed; refusing to write"
+  [ "$serial" = "${WR6_TOUCH_SERIAL-}" ] \
+    || fail "touch-confirmed disk serial changed; refusing to write"
+fi
 
 WORK=/tmp/wrl-install.$$
 mkdir -m 700 "$WORK" || fail "cannot create temporary work directory"
@@ -423,6 +446,7 @@ cp "$PAYLOAD/$NORMAL_INITRAMFS" "$WORK/esp/EFI/BOOT/$NORMAL_INITRAMFS"
 sed \
 -e '/^menuentry "Install to local disk/,/^}/d' \
   -e "s/$SOURCE_ROOT_UUID/$target_root_uuid/g" \
+  -e 's/^set default=.*/set default=0/' -e 's/^set timeout=.*/set timeout=3/' \
   "$PAYLOAD/grub.cfg" > "$WORK/esp/EFI/BOOT/grub.cfg"
 grep -F "root=UUID=$target_root_uuid" "$WORK/esp/EFI/BOOT/grub.cfg" \
   >/dev/null || fail "generated target GRUB menu does not reference the target root UUID"
@@ -436,6 +460,8 @@ say ""
 say "Installation completed on $target."
 say "Power off, remove the USB drive, and test booting from the local disk."
 say "Do not boot the USB source and local clone together until UUID conflicts are assessed."
-printf 'Press Enter to return to the USB system: '
-IFS= read -r unused || :
+if [ -z "$TOUCH_TARGET" ]; then
+  say 'Press Enter to return to the USB system:'
+  IFS= read -r unused || :
+fi
 exit 0

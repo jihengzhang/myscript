@@ -5,10 +5,155 @@ export PATH
 LC_ALL=C
 export LC_ALL
 
+log_mounted=0
+logger_pid=
+
+log_finish()
+{
+  if [ -n "$logger_pid" ]; then
+    exec >/dev/console 2>&1
+    wait "$logger_pid" || printf 'LOG: output recorder failed.\n' >/dev/console
+    logger_pid=
+  fi
+  if [ "$log_mounted" = 1 ]; then
+    /bin/sync
+    if ! umount /install-log; then
+      printf 'LOG: cannot unmount the log partition; do not remove the USB yet.\n' >/dev/console
+      return 1
+    fi
+    log_mounted=0
+  fi
+}
+
+log_kernel_snapshot()
+{
+  if [ "$log_mounted" = 1 ] && [ -n "$logger_pid" ]; then
+    /bin/dmesg > "$log_dir/kernel-final.txt" 2>&1 \
+      || printf 'LOG: cannot save final kernel messages.\n'
+  fi
+}
+
 panic()
 {
-  printf 'installer initramfs: %s\n' "$*" > /dev/console
+  log_kernel_snapshot
+  printf 'installer initramfs: %s\n' "$*"
+  log_finish || :
+  if [ -x /diag/busybox ]; then
+    PATH=/diag:/bin:/sbin
+    export PATH
+    printf 'Troubleshooting shell: ls, lsblk, lsusb, lspci, dmesg, and busybox --list.\n'
+    exec /diag/busybox sh </dev/console >/dev/console 2>&1
+  fi
+  printf 'Diagnostic BusyBox is missing; using the minimal shell.\n'
   exec /bin/sh </dev/console >/dev/console 2>&1
+}
+
+hardware_value()
+{
+  if [ -r "$2" ] && IFS= read -r value < "$2"; then
+    printf '%s: %s\n' "$1" "$value"
+  fi
+}
+
+record_hardware()
+{
+  printf '%s\n' '--- kernel ---'
+  /bin/cat /proc/version
+  printf '%s\n' '--- CPU ---'
+  /bin/cat /proc/cpuinfo
+  printf '%s\n' '--- memory ---'
+  /bin/cat /proc/meminfo
+  printf '%s\n' '--- firmware and board ---'
+  for field in sys_vendor product_name product_version product_serial product_uuid \
+    board_vendor board_name board_version board_serial bios_vendor bios_version bios_date
+  do
+    hardware_value "$field" "/sys/class/dmi/id/$field"
+  done
+  hardware_value rtc_date /sys/class/rtc/rtc0/date
+  hardware_value rtc_time /sys/class/rtc/rtc0/time
+  printf '%s\n' '--- block devices ---'
+  for item in /sys/class/block/*; do
+    [ -e "$item" ] || continue
+    printf '\n%s\n' "${item##*/}"
+    for field in size removable queue/logical_block_size device/vendor device/model device/serial; do
+      hardware_value "$field" "$item/$field"
+    done
+  done
+  printf '\n%s\n' '--- PCI devices ---'
+  for item in /sys/bus/pci/devices/*; do
+    [ -e "$item/vendor" ] || continue
+    printf '\n%s\n' "${item##*/}"
+    for field in vendor device class subsystem_vendor subsystem_device; do
+      hardware_value "$field" "$item/$field"
+    done
+  done
+  printf '\n%s\n' '--- USB devices ---'
+  for item in /sys/bus/usb/devices/*; do
+    [ -e "$item/idVendor" ] || continue
+    printf '\n%s\n' "${item##*/}"
+    for field in idVendor idProduct manufacturer product serial; do
+      hardware_value "$field" "$item/$field"
+    done
+  done
+  printf '\n%s\n' '--- kernel messages ---'
+  /bin/dmesg || printf 'Cannot read kernel messages.\n'
+}
+
+log_start()
+{
+  source_name=${rootdev##*/}
+  source_sys=$(/bin/readlink -f "/sys/class/block/$source_name") || {
+    printf 'LOG: source device cannot be identified; continuing without a log.\n'
+    return
+  }
+  source_parent=${source_sys%/*}
+  source_parent=${source_parent##*/}
+  case "$source_parent" in
+    *[0-9]) logdev="/dev/${source_parent}p4" ;;
+    *) logdev="/dev/${source_parent}4" ;;
+  esac
+  labeldev=$(/sbin/findfs LABEL=GLULOG 2>/dev/null || :)
+  if [ ! -b "$logdev" ] || [ "$labeldev" != "$logdev" ]; then
+    printf 'LOG: source log partition not found or ambiguous; continuing without a log.\n'
+    return
+  fi
+  mkdir /install-log || {
+    printf 'LOG: cannot prepare log mount; continuing without a log.\n'
+    return
+  }
+  if ! mount -t vfat -o rw,sync "$logdev" /install-log; then
+    printf 'LOG: cannot mount %s; continuing without a log.\n' "$logdev"
+    return
+  fi
+  log_mounted=1
+  log_dir=$(/bin/mktemp -d /install-log/run-XXXXXX) || {
+    printf 'LOG: cannot create log directory; continuing without a log.\n'
+    log_finish || panic "cannot safely release the log partition"
+    return
+  }
+  if ! : > "$log_dir/install.log" || ! /bin/mkfifo /log-output; then
+    printf 'LOG: cannot create log files; continuing without a log.\n'
+    log_finish || panic "cannot safely release the log partition"
+    return
+  fi
+  if ! record_hardware > "$log_dir/hardware.txt" 2>&1; then
+    printf 'LOG: cannot write complete hardware information.\n'
+  fi
+  (
+    log_failed=0
+    while IFS= read -r line; do
+      if [ "$log_failed" = 0 ]; then
+        if ! printf '%s\n' "$line" >> "$log_dir/install.log" 2>/dev/console; then
+          printf 'LOG: cannot write log; installation continues.\n' > /dev/console
+          log_failed=1
+        fi
+      fi
+      printf '%s\n' "$line" > /dev/console
+    done < /log-output
+  ) &
+  logger_pid=$!
+  exec > /log-output 2>&1
+  printf 'LOG: recording installation to %s on %s\n' "$log_dir" "$logdev"
 }
 
 resolve_device()
@@ -28,6 +173,125 @@ resolve_device()
       *) return 1 ;;
     esac
   done
+}
+
+# A USB stick powered off without shutdown only needs its journal replayed.
+replay_journal()
+{
+  features=$(/sbin/dumpe2fs -h "$1" 2>/dev/null) || panic "cannot inspect source filesystem: $1"
+  case "$features" in
+    *needs_recovery*) ;;
+    *) return 0 ;;
+  esac
+  printf 'Source was not shut down cleanly; replaying its journal: %s\n' "$1"
+  replay_status=0
+  /sbin/e2fsck -p "$1" || replay_status=$?
+  case "$replay_status" in
+    0|1) ;;
+    *) panic "cannot repair source filesystem automatically (e2fsck status $replay_status): $1" ;;
+  esac
+}
+
+# Keep the selected disk if it is still eligible; otherwise start at the first.
+find_touch_target()
+{
+  touch_disk=
+  touch_names=
+  source_sys=$(/bin/readlink -f "/sys/class/block/${rootdev##*/}") || return 0
+  source_parent=${source_sys%/*}
+  source_parent=${source_parent##*/}
+  source_g_sys=$(/bin/readlink -f "/sys/class/block/${gdev##*/}") || return 0
+  source_g_parent=${source_g_sys%/*}
+  source_g_parent=${source_g_parent##*/}
+  eligible=
+  for item in /sys/block/sd* /sys/block/mmcblk[0-9] /sys/block/nvme*n*; do
+    name=${item##*/}
+    [ -e "$item/size" ] && [ "$name" != "$source_parent" ] \
+      && [ "$name" != "$source_g_parent" ] || continue
+    IFS= read -r removable < "$item/removable" && [ "$removable" = 0 ] || continue
+    IFS= read -r sectors < "$item/size" || continue
+    case "$sectors" in ''|*[!0-9]*) continue ;; esac
+    [ "$sectors" -ge 100000000 ] || continue
+    eligible="$eligible $name"
+  done
+  set -- $eligible
+  [ "$#" -gt 0 ] || return 0
+  selected=$1
+  touch_total=$#
+  touch_names=$eligible
+  for name in "$@"; do
+    if [ "$name" = "$touch_selected" ]; then
+      selected=$name
+      break
+    fi
+  done
+  touch_selected=$selected
+  item=/sys/block/$selected
+  touch_disk=/dev/$selected
+  touch_model=unknown
+  touch_serial=unavailable
+  [ ! -r "$item/device/model" ] || IFS= read -r touch_model < "$item/device/model" || :
+  [ ! -r "$item/device/serial" ] || IFS= read -r touch_serial < "$item/device/serial" || :
+  touch_syspath=$(/bin/readlink -f "$item") || return 1
+  IFS= read -r touch_devnum < "$item/dev" || return 1
+  IFS= read -r touch_sectors < "$item/size" || return 1
+  touch_size="$(/diag/busybox expr "$touch_sectors" / 1953125) GB"
+}
+
+# Returns 0 when handled on the touchscreen (sets touch_disk or touch_exit).
+touch_menu()
+{
+  touch_disk=
+  touch_exit=
+  [ -x /glu-touch ] || return 1
+  module=/lib/modules/$(/diag/busybox uname -r)/kernel/drivers/hid/hid-multitouch.ko
+  if [ -f "$module" ]; then
+    /diag/busybox insmod "$module" || printf 'TOUCH: cannot load hid-multitouch.\n'
+  fi
+  /diag/busybox dmesg -n 1
+  touch_selected=
+  touch_mode=hold
+  while :; do
+    find_touch_target || {
+      printf 'TOUCH: cannot identify target disk safely.\n'
+      touch_disk=
+    }
+    status=0
+    if [ -n "$touch_disk" ]; then
+      /glu-touch "Long Press to Install" "Longtime Press to Exit" "$touch_selected" "$touch_mode" \
+        "GLU installer - $touch_total eligible disk(s)" "" \
+        "Target: $touch_disk  $touch_size  $touch_model" \
+        "Serial: ${touch_serial:-unavailable}" \
+        "Hold Install for 3 seconds: this ERASES the disk." -- $touch_names || status=$?
+    else
+      /glu-touch "" "Longtime Press to Exit" "" "$touch_mode" \
+        "GLU installer" "" "No eligible target disk of 64 GB or more was found." -- || status=$?
+    fi
+    [ "$status" -ge 20 ] && [ "$status" -lt 148 ] && [ -n "$touch_disk" ] || break
+    index=$(/diag/busybox expr "$status" - 20)
+    set -- $touch_names
+    while [ "$index" -gt 0 ] && [ "$#" -gt 0 ]; do
+      shift
+      index=$(/diag/busybox expr "$index" - 1)
+    done
+    [ "$#" -gt 0 ] || {
+      status=4
+      break
+    }
+    touch_selected=$1
+    touch_mode=hold-reuse
+    printf 'TOUCH: selected /dev/%s\n' "$touch_selected"
+  done
+  /diag/busybox dmesg -n 7
+  case "$status" in
+    0) return 0 ;;
+    10) touch_disk=; touch_exit=1; return 0 ;;
+    2) printf 'TOUCH: key pressed; using the keyboard menu.\n' ;;
+    3) printf 'TOUCH: no touchscreen found; using the keyboard menu.\n' ;;
+    *) printf 'TOUCH: helper failed (status %s); using the keyboard menu.\n' "$status" ;;
+  esac
+  touch_disk=
+  return 1
 }
 
 check_clean()
@@ -61,6 +325,10 @@ done
 [ -n "$root_tag" ] || panic "root=UUID= is required"
 
 rootdev=$(resolve_device "$root_tag") || panic "source root device not found: $root_tag"
+if [ "$install_mode" = 1 ]; then
+  log_start
+  replay_journal "$rootdev"
+fi
 check_clean "$rootdev"
 mount -t ext3 -o ro "$rootdev" /newroot || panic "cannot mount $rootdev read-only"
 
@@ -68,6 +336,7 @@ if [ "$install_mode" = 1 ]; then
   [ -n "$source_g_tag" ] || panic "source_g=UUID= is required in install mode"
   gdev=$(resolve_device "$source_g_tag") || panic "source /usr/g device not found: $source_g_tag"
   [ "$rootdev" != "$gdev" ] || panic "source root and /usr/g resolve to the same device"
+  replay_journal "$gdev"
   check_clean "$gdev"
   [ -d /newroot/usr/g ] || panic "source root has no /usr/g mount point"
   [ -f /install-to-local-disk.sh ] || panic "installer script is missing"
@@ -101,11 +370,32 @@ if [ "$install_mode" = 1 ]; then
   export WR6_SOURCE_ROOT_DEVICE WR6_SOURCE_G_DEVICE
   export WR6_SOURCE_ROOT_UUID WR6_SOURCE_G_UUID WR6_INSTALL_PAYLOAD
 
-  if /sbin/chroot /newroot /bin/sh /tmp/install-to-local-disk.sh \
-    </dev/console >/dev/console 2>&1; then
-    installer_status=0
-  else
-    installer_status=$?
+  installer_status=0
+  WR6_TOUCH_TARGET=
+  WR6_TOUCH_SYSPATH=
+  WR6_TOUCH_DEVNUM=
+  WR6_TOUCH_SECTORS=
+  WR6_TOUCH_MODEL=
+  WR6_TOUCH_SERIAL=
+  if touch_menu; then
+    WR6_TOUCH_TARGET=$touch_disk
+    if [ -n "$touch_disk" ]; then
+      WR6_TOUCH_SYSPATH=$touch_syspath
+      WR6_TOUCH_DEVNUM=$touch_devnum
+      WR6_TOUCH_SECTORS=$touch_sectors
+      WR6_TOUCH_MODEL=$touch_model
+      WR6_TOUCH_SERIAL=$touch_serial
+    fi
+    if [ "$touch_exit" = 1 ]; then
+      printf 'Installation cancelled on the touchscreen; continuing with the USB system.\n'
+      installer_status=10
+    fi
+  fi
+  export WR6_TOUCH_TARGET WR6_TOUCH_SYSPATH WR6_TOUCH_DEVNUM WR6_TOUCH_SECTORS
+  export WR6_TOUCH_MODEL WR6_TOUCH_SERIAL
+  if [ "$installer_status" = 0 ]; then
+    /sbin/chroot /newroot /bin/sh /tmp/install-to-local-disk.sh \
+      </dev/console 2>&1 || installer_status=$?
   fi
 
   umount "/newroot$tmp_path" || panic "cannot unmount installer temporary filesystem"
@@ -120,6 +410,40 @@ if [ "$install_mode" = 1 ]; then
     0|10) ;;
     *) panic "installer exited with status $installer_status; disk may be partially installed" ;;
   esac
+  log_kernel_snapshot
+  log_finish || panic "cannot safely release the log partition"
+  if [ -n "$WR6_TOUCH_TARGET" ] && [ "$installer_status" = 0 ]; then
+    source_path=$(/bin/readlink -f "/sys/class/block/${rootdev##*/}") \
+      || panic "cannot identify the source disk for safe removal"
+    [ -n "$source_path" ] && [ -e "$source_path" ] \
+      || panic "source disk disappeared before safe removal"
+    /bin/sync
+    umount /newroot || panic "cannot unmount the source root; do not remove the USB disk"
+    printf 'TOUCH: source filesystems unmounted; safe to remove the USB disk.\n'
+    restart_warning=
+    while :; do
+      status=0
+      /glu-touch "Tap to Restart" "" "" tap \
+        "Installation completed on $WR6_TOUCH_TARGET." "" \
+        "Remove the USB Disk then push the button to restart" \
+        "$restart_warning" -- || status=$?
+      case "$status" in
+        0|2) ;;
+        *)
+          printf 'TOUCH: restart screen unavailable (status %s). Remove the USB disk, then press Enter.\n' "$status"
+          IFS= read -r restart_answer </dev/console || panic "cannot read restart confirmation"
+          ;;
+      esac
+      if [ -e "$source_path" ]; then
+        restart_warning="USB disk is still connected."
+        printf 'TOUCH: remove the USB disk before restarting.\n'
+        continue
+      fi
+      /bin/sync
+      /diag/busybox reboot -f || panic "cannot restart; switch the unit off manually"
+      panic "restart returned unexpectedly"
+    done
+  fi
 fi
 
 mount --move /proc /newroot/proc || panic "cannot move proc"

@@ -41,14 +41,15 @@ EOF
     printf '__IMG_WRITER_EOF__\n'
   done
   for name in EFI/build-install-image.sh EFI/build-initramfs.sh EFI/build-install-initramfs.sh \
-    EFI/install-to-local-disk.sh EFI/grub-glu-5332268-5r6.cfg \
+    EFI/install-to-local-disk.sh EFI/grub-glu-5332268-5r6.cfg EFI/installer-version \
     initramfs/init initramfs/install-init; do
     printf 'mkdir -p -- "$work/GLU_DCU_OS/%s"\n' "$(dirname -- "$name")"
     printf 'cat > "$work/GLU_DCU_OS/%s" <<'\''__IMG_WRITER_EOF__'\''\n' "$name"
     cat -- "$dir/../GLU_DCU_OS/$name"
     printf '__IMG_WRITER_EOF__\n'
   done
-  for name in EFI/BOOT/BOOTX64.EFI xorg-fbdev.patch; do
+  for name in EFI/BOOT/BOOTX64.EFI xorg-fbdev.patch glu-no-host.patch \
+    GLU_Diagnosis/src/busybox/busybox-i386 touch/glu-touch; do
     printf 'mkdir -p -- "$work/GLU_DCU_OS/%s"\n' "$(dirname -- "$name")"
     printf 'base64 -d > "$work/GLU_DCU_OS/%s" <<'\''__IMG_WRITER_EOF__'\''\n' "$name"
     base64 "$dir/../GLU_DCU_OS/$name"

@@ -1,0 +1,42 @@
+--- a/device/scripts/deviceinit.sh
++++ b/device/scripts/deviceinit.sh
+@@ -29,4 +29,5 @@
+-RESOLUTION=`cat /sys/class/drm/card0-eDP-1/modes`
+-if [ "$RESOLUTION" = "800x600" ]; then
++RESOLUTION=`cat /sys/class/drm/card0-eDP-1/modes 2>/dev/null`
++# This kernel creates no eDP node for newer GPUs; 1920x1080 panels are CJ units too.
++if [ "$RESOLUTION" = "800x600" -o "$RESOLUTION" = "1920x1080" -o -z "$RESOLUTION" ]; then
+     echo "CJ is selected."
+     echo "export GLC_PRODUCT=CJ" >> $PROFILE
+--- a/device/scripts/applinit.sh
++++ b/device/scripts/applinit.sh
+@@ -28,8 +28,14 @@
+ fi
+ 
++### Without a network adapter the OC host can never be reached: do not wait for it.
++GLC_NO_NIC=1
++for NIC in /sys/class/net/*/device; do
++    [ -e "$NIC" ] && GLC_NO_NIC=""
++done
++
+ ### Wait Ethernet communication
+ BPID=-1
+-if [ "$GLC_PRODUCT" = "CJ" -a ! -f "$GLC_DEBUG" ]; then
++if [ "$GLC_PRODUCT" = "CJ" -a ! -f "$GLC_DEBUG" -a -z "$GLC_NO_NIC" ]; then
+     CNT=0
+     IS_SHOW_DONE=0
+     until ping -c 1 -q oc > /dev/null
+@@ -54,6 +60,7 @@
+ ### Wait NFS mount ready
+ for i in 1 2 3 4 5 6 7 8 9 10
+ do
++    [ -n "$GLC_NO_NIC" ] && break
+     mountpoint /mnt/nfs
+     if [ $? -eq 0 ] ; then
+         export GLC_NO_HOST=""
+@@ -204,4 +211,4 @@
+ 
+-if [ ! -f "$GLC_DEBUG" ] && [ "$GLC_NO_HOST" = "" -o "$GLC_PRODUCT" = "CJ" ]; then
++if [ ! -f "$GLC_DEBUG" ] && [ -z "$GLC_NO_NIC" ] && [ "$GLC_NO_HOST" = "" -o "$GLC_PRODUCT" = "CJ" ]; then
+     ### Reflect OC information.
+     logger -s "GLC is starting the flash download from OC disk."

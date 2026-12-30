@@ -37,7 +37,7 @@ QEMU 测试验证的是虚拟硬件环境，不等同于实体机的显示、触
 
 ## 2026-12-25：GLU R6 CF 镜像的 UEFI 测试盘
 
-- 源文件为 `GLU/GLU5332266-5-CF5332268-5R6 .img`，SHA-256 为 `b80a887a5097bd011ce3333790ee3a1ba0f6fa3a6b3095f10b624443634630f8`。原镜像两个 ext3 分区均有待恢复的日志，离线 `e2fsck -fn` 未报告其他错误，但未执行日志恢复，不能据此认定完全健康；原镜像未修改。
+- 源文件为 `GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33.img`（原名 `GLU5332266-5-CF5332268-5R6 .img`，内容相同），SHA-256 为 `b80a887a5097bd011ce3333790ee3a1ba0f6fa3a6b3095f10b624443634630f8`。原镜像两个 ext3 分区均有待恢复的日志，离线 `e2fsck -fn` 未报告其他错误，但未执行日志恢复，不能据此认定完全健康；原镜像未修改。
 - 新菜单 `EFI/grub-glu-5332268-5r6.cfg` 使用根 UUID `9ec1782f-d233-4156-8bd0-28ccbfdbdbda`，保留原 BIOS 菜单的 `intel_idle.max_cstate=1 intel_pstate=disable`。其内核、initramfs 所用程序和库与此前 GLU initramfs 的构建输入一致，故复用该 initramfs。
 - 隔离 QEMU 使用虚拟 USB、独立 OVMF 变量文件、串口菜单、`snapshot=on` 和断网模式，可进入 `glc login:`；应用启动脚本出现 NFS 路径缺失，桌面加载也有超时，不能据此认定应用或图形功能正常。日志分别为 `.build/glu-r6-qemu.log` 和 `.build/glu-r6-fbdev-qemu.log`。
 - 经用户确认，使用该镜像覆盖 ProductCode U 盘（当时 `/dev/sdb`，序列号 `FC210FD207FFB`）；整镜像写入后回读 SHA-256 一致。ESP 从扇区 `7835648` 开始，位于完整 CF 镜像末尾之后，大小 `262144` 扇区，FAT UUID `A566-5272`。EFI 文件卸载后回读一致，FAT 检查通过。
@@ -288,7 +288,7 @@ findmnt -rn -M /media/tester/_usr_g
 | USB 来源 | GRUB 菜单模板 |
 | --- | --- |
 | `5332268-4_ES63XXX1.img` | `GLU_DCU_OS/EFI/grub-glu-5332268.cfg` |
-| `GLU5332266-5-CF5332268-5R6 .img` | `GLU_DCU_OS/EFI/grub-glu-5332268-5r6.cfg` |
+| `GLU5332266-5-CF5332268-5R6-for_8772156-33.img` | `GLU_DCU_OS/EFI/grub-glu-5332268-5r6.cfg` |
 
 先将匹配镜像的根文件系统和 `/usr/g` 分区以只读方式挂载到 `SOURCE_ROOT` 及其 `/usr/g` 子目录，并确认两个 UUID 与 GRUB 菜单中的 `root=UUID=...`、`source_g=UUID=...` 一致。两份模板里第二项菜单的源 UUID 仅适用于表中列出的镜像；其他镜像必须先核对 UUID，不能照搬。
 
@@ -296,7 +296,7 @@ findmnt -rn -M /media/tester/_usr_g
 
 ```sh
 REPO_ROOT=$(git rev-parse --show-toplevel)
-IMAGE="$REPO_ROOT/GLU_DCU_OS/GLU/GLU5332266-5-CF5332268-5R6 .img"
+IMAGE="$REPO_ROOT/GLU_DCU_OS/GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33.img"
 SOURCE_ROOT='/mnt/glu-source'
 sudo -A mkdir -p "$SOURCE_ROOT"
 LOOP=$(sudo -A losetup --find --show --read-only --partscan "$IMAGE")
@@ -307,7 +307,7 @@ sudo -A mount -o ro,noload "${LOOP}p1" "$SOURCE_ROOT"
 sudo -A mount -o ro,noload "${LOOP}p2" "$SOURCE_ROOT/usr/g"
 ```
 
-只有两个 `e2fsck -fn` 都报告干净、返回成功，且 `dumpe2fs -h` 的文件系统特性中**没有** `needs_recovery` 时才继续。`e2fsck -fn` 跳过日志恢复时即使返回 0，也不表示日志干净。若检查发现错误或待恢复日志，不要对原镜像自动修复；先复制镜像，在副本上卸载后人工评估并修复，再重新只读挂载。使用现有 USB 时也要确保源盘已正常关机，并对未挂载的 root 与 `/usr/g` 分区做同样的离线检查。安装 initramfs 会再次检查，并在任何源分区不干净时拒绝安装。
+只有两个 `e2fsck -fn` 都报告干净、返回成功，且 `dumpe2fs -h` 的文件系统特性中**没有** `needs_recovery` 时才继续。`e2fsck -fn` 跳过日志恢复时即使返回 0，也不表示日志干净。若检查发现错误或待恢复日志，不要对原镜像自动修复；先复制镜像，在副本上卸载后人工评估并修复，再重新只读挂载。使用现有 USB 时也要确保源盘已正常关机，并对未挂载的 root 与 `/usr/g` 分区做同样的离线检查。安装 initramfs 会再次检查：仅待回放的日志会自动回放，其他错误仍拒绝安装。
 
 从仓库根目录执行。以下示例使用 CF5332268-5 R6 菜单；若 USB 使用 ES63XXX1，替换 `GRUB_MENU`。`SOURCE_ROOT` 必须是与该镜像匹配的 WR6 根文件系统：
 
@@ -324,7 +324,7 @@ sudo -A env SOURCE_ROOT="$SOURCE_ROOT" GRUB_MENU="$GRUB_MENU" \
   "$REPO_ROOT/GLU_DCU_OS/EFI/build-install-initramfs.sh"
 ```
 
-构建器会检查所需的 `sfdisk`、`partprobe`、`mkfs.ext3`、`mkfs.vfat`、`e2fsck`、`dumpe2fs`、`tar` 等工具是否存在于该 WR6 根文件系统；缺少工具或源 UUID/菜单不匹配时应停止，不要把安装 initramfs 部署到 USB。**目前记录中的原始 GLU 镜像曾检测到待恢复日志；安装启动会在任何写盘前拒绝不干净的 root 或 `/usr/g`。**先在离线副本上评估并修复，或确保 USB 正常关机后离线检查确认干净。不要为试运行而绕过检查。
+构建器会检查所需的 `sfdisk`、`partprobe`、`mkfs.ext3`、`mkfs.vfat`、`e2fsck`、`dumpe2fs`、`tar` 等工具是否存在于该 WR6 根文件系统；缺少工具或源 UUID/菜单不匹配时应停止，不要把安装 initramfs 部署到 USB。**原始 GLU 镜像带有待恢复日志**；手工部署时仍建议先在离线副本上评估并修复。安装启动只自动回放日志，回放后仍不干净则在写目标盘前拒绝。
 
 构建成功后，将 USB **自己的** EFI 分区挂载到已核实的挂载点，再复制匹配菜单及两份 initramfs：
 
@@ -380,7 +380,7 @@ sudo -A losetup -d "$LOOP"
 
 启动第二项后，用户可先选预览目标布局；确认安装时需输入整盘路径（例如 `/dev/sda`，NVMe 设备例如 `/dev/nvme0n1`），检查显示的型号、序列号和容量，然后再次输入完整的 `ERASE <目标整盘路径>`。脚本要求目标至少约 51 GB、必须是未挂载的整盘，并拒绝包含当前 USB 根分区或 `/usr/g` 的设备。**所有目标盘分区都会被重建；目标盘原有内容不可恢复。**
 
-安装时从只读源文件系统分别归档复制 `/` 与 `/usr/g`，保留数字 UID/GID、权限、符号链接和硬链接；不复制运行时 `/dev`、`/proc`、`/sys`、`/run` 等内容。initramfs 在挂载源盘前对两个分区执行只读 `e2fsck -fn`；若文件系统不干净或检查失败，会中止安装，不会自动修复源盘。脚本生成新的 ext3 文件系统 UUID，更新目标 `/etc/fstab` 的 `/`、`/usr/g` 项，复制 GRUB EFI 程序和正常 initramfs，并生成只启动目标根 UUID 的 GRUB 菜单。目标机需关闭 Secure Boot；完成后关机、拔掉 USB，再单独验证本地盘启动。
+安装时从只读源文件系统分别归档复制 `/` 与 `/usr/g`，保留数字 UID/GID、权限、符号链接和硬链接；不复制运行时 `/dev`、`/proc`、`/sys`、`/run` 等内容。安装模式下，若源分区带 `needs_recovery`（U 盘启动后未正常关机就断电），initramfs 先对该 U 盘分区执行 `e2fsck -p` 回放日志（会写 U 盘）；需要人工处理的错误仍会中止。随后在挂载源盘前对两个分区执行只读 `e2fsck -fn`，检查失败则中止安装。脚本生成新的 ext3 文件系统 UUID，更新目标 `/etc/fstab` 的 `/`、`/usr/g` 项，复制 GRUB EFI 程序和正常 initramfs，并生成只启动目标根 UUID 的 GRUB 菜单。目标机需关闭 Secure Boot；完成后关机、拔掉 USB，再单独验证本地盘启动。
 
 这是首轮 POC，尚未在真实 64GB 目标盘上验证目标机器的固件、存储控制器、网卡、显示、触摸或应用兼容性。USB 与本地盘不要同时用于启动测试前未核对的相同 UUID 克隆；本脚本会生成新的 root 与 `/usr/g` UUID，但安装后仍应检查实际启动日志与挂载情况。
 
@@ -397,9 +397,62 @@ sudo -A losetup -d "$LOOP"
 
 ```sh
 sudo -A bash GLU_DCU_OS/EFI/build-install-image.sh \
-  'GLU_DCU_OS/GLU/GLU5332266-5-CF5332268-5R6 .img' \
+  'GLU_DCU_OS/GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33.img' \
   '/path/to/new-install.img' fbdev
 ```
+
+可选第 4 个参数 `debug-ui`（默认不启用，图形工具中另有询问）：在副本的 `/usr/g/device/appl/` 创建空文件 `GLC_DEBUG`，安装时随 `/usr/g` 复制到本地盘。这是应用自带的独立调试模式：跳过 `glc.cfg` 与 `/versionfile` 的 OS 版本匹配检查（否则无 800x600 eDP 的机器会显示 OS Version Mismatch），读取 `glcdemo.cfg`，日志写到 `appl/log`，不等待 OC/固件下载。**仅用于测试，不代表版本或硬件兼容**；删除该文件即恢复正常检查。
+
+按 `fbdev debug-ui` 构建的 `GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33_install_debugui.img`（SHA-256 `50cbe27a91fa230d4e4e413fa4140245438db6fd9c02d222984193309b9738bb`）已在断网 QEMU/OVMF 中完整安装到 64 GiB 虚拟盘，移除虚拟 USB 后从虚拟盘启动显示正常应用界面。尚未在实体机验证。
+
+实体机反馈：U 盘 `/usr/g` 待回放日志时安装被拒绝。加入自动回放后构建 `GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33_install_debugui_v2.img`（SHA-256 `3ac44314fc0ae09f42a4d78cb32ba520e30b65e289282c672af133efb3df5682`）。QEMU 中先正常启动虚拟 U 盘并直接断电复现脏日志，随后安装菜单回放日志、安装完成，虚拟盘启动显示应用界面。
+
+**v3 更新（无网卡免等待、按 CJ 启动）**
+
+实体机安装成功并能启动，但显示版本不匹配。失败日志 `GLULOG/run-0ImvaF` 显示：ADLINK SP-AL / N4200 的显卡 `8086:5a84` 不被 3.10 内核 i915 支持，没有 eDP `modes` 节点，`deviceinit.sh` 因此把机器判为 REVOLUTION；I225 网卡 `8086:0d9f` 无驱动。
+
+| 文件 | v3 改动 |
+| --- | --- |
+| `glu-no-host.patch`（新增），`device/scripts/deviceinit.sh` | eDP 模式为 `800x600`、`1920x1080`（实机屏幕）或读不到时都按 CJ 启动 |
+| `glu-no-host.patch`，`device/scripts/applinit.sh` | 没有任何物理网卡时，跳过 ping `oc`（原为无限等待）、NFS 等待（约 30 秒）和固件下载（无主机时停在 `Flash download error`）；有网卡时流程不变 |
+| `EFI/build-install-image.sh` | 总是把补丁应用到镜像副本的 `/usr/g`（原文件备份为 `*.pre-glu`），并校验四处改动均已写入，缺一则中止 |
+| `EFI/installer-version` | 版本号改为 `3` |
+| `burn_usb/pack.sh`、`test.sh` | 打包和检查包含补丁及版本文件 |
+
+v3 不需要 `GLC_DEBUG`，构建时不加 `debug-ui`。镜像 `GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33_install_v3.img`，SHA-256 `5ce46709cb4b73c0e4191eac85b194e9e802838c07b192be292345bd49b55ac4`。此前同名镜像（SHA `20a0c342…`）因补丁格式错误只应用了一部分，在 QEMU 中停在 `Flash download error`，已删除，不要使用。
+
+验证状态：打包检查和镜像构建（含补丁校验）通过。QEMU/OVMF 中先复现 `/usr/g` 脏日志，再完整安装到 64 GiB 虚拟盘，无网卡、不带 `GLC_DEBUG` 启动，首次截图（60 秒）即显示应用界面，持续到 220 秒不变。实体机尚未验证。仍未解决：显卡和网卡驱动缺失（固件实际输出 800x600）；无键盘自动安装和触摸菜单未实现。安装器给硬盘分区使用的标签是 `usr-g`，而 `deviceinit.sh` 按 `LABEL=/usr/g` 执行 `fsck`，该步骤在安装后的硬盘上找不到分区。
+
+**v4 触摸安装**
+
+- USB 启动菜单统一等待 5 秒后进入安装界面；插有键盘时也如此，仍可在菜单中选择其他启动项。进入安装界面不会自动擦写磁盘。
+- 触摸界面用较大的按钮列出符合容量要求的非可移动整盘，排除安装来源盘；触摸按钮选择目标盘，磁盘较多时可滑动列表。选中项高亮，界面显示当前盘的设备名、容量、型号和序列号。长按 `Long Press to Install` 3 秒才确认擦除并安装；提前松手或移出按钮会取消此次长按。长按 `Longtime Press to Exit` 退出。插入键盘时按任意键可切换到原有文字安装菜单。
+- 确认后安装器仍检查目标盘是否为来源盘、挂载或被占用，并核对确认时的路径、设备号、容量、型号和可读取的序列号；检查失败则停止。若序列号不可读取，同型号同容量盘的更换可能无法识别，确认和安装期间不要插拔磁盘。安装完成后可长按屏幕上的按钮关机。
+- 触摸助手及其重建脚本位于 `touch/`，32 位静态二进制和内核的 `hid-multitouch` 模块加入安装 initramfs。v4 构建时 `EFI/installer-version` 为 `4`；镜像中的正常系统不依赖该触摸助手。
+
+修改触摸助手源码后，先运行 `sh GLU_DCU_OS/touch/build.sh` 重新生成 `touch/glu-touch`，再运行 `bash burn_usb/pack.sh burn_usb/img-writer.bin` 和 `bash burn_usb/test.sh`。构建脚本使用 x86 GCC 和 Linux 内核头文件，不依赖 32 位 libc。
+
+v4 镜像：`GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33_install_v4.img`，SHA-256 `477c91fcc5b5c015cc050de347359485032b7e240c90fa54222d303223b6d472`。早期同名未完成版本及测试候选已移至会话临时目录，避免误用；烧录前请核对哈希。
+
+QEMU/OVMF 测试通过：无触摸屏回退键盘、触摸退出、触摸设备在长按时断开、11 块虚拟盘的滑动选择、单盘大按钮和两盘大按钮选择、按钮间隙及短按/滑动不触发安装。长按安装选中的第二块 64 GiB 虚拟盘后，第一块虚拟盘保持未写入；触摸关机后重新启动，90 秒截图显示应用界面。打包测试及日志回放测试也通过。
+
+**v5 固定磁盘区域**
+
+- 磁盘列表固定保留三条区域，没有对应磁盘的区域显示 `No disk`，不可选择；磁盘超过三块时可滑动。安装来源盘仍被排除，安装按钮及安全检查与 v4 相同。屏幕空间不足以安全显示时回退键盘菜单。
+- v5 构建时 `EFI/installer-version` 为 `5`。镜像 `GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33_install_v5.img`，SHA-256 `0061b1ba284f1df2efaf4d26e7c0147b44d87f153133b8f283948e8812c49312`。
+- QEMU/OVMF 已验证无盘、单盘、两盘时的三条区域和空位不可选择，以及 11 盘滑动、按钮间隙、短按、滑动和触摸断连的安全行为；长按安装选中的第二块虚拟盘后，第一块保持未写入，重启 90 秒截图显示应用界面。打包测试通过。
+
+**v6 按钮和安装完成后重启**
+
+- 安装和退出按钮高度缩小一半，退出按钮改为绿色；兼容的 framebuffer 上四角为半径 5 像素的圆角，触摸范围与圆角一致。无法使用 framebuffer 时记录原因并显示方角按钮；写入 framebuffer 出错时回退键盘菜单。
+- 长按进度更新和选盘切换不再反复清空整个屏幕，以减少闪烁；真实屏幕上的效果仍需验证。
+- 安装成功后先同步并卸载来源文件系统，再显示 `Remove the USB Disk then push the button to restart`。拔出安装 U 盘后点击 `Tap to Restart`；U 盘仍连接时不会重启。触摸不可用时可用键盘确认。
+- `EFI/installer-version` 为 `6`。镜像 `GLU/GLU5332266-5-CF5332268-5R6-for_8772156-33_install_v6.img`，SHA-256 `fed221badf9ffb969524bf0464ea6a6bf089dca0fdfcebcd0f726a5c31bac7db`。
+- QEMU/OVMF 验证了按钮颜色、尺寸、四角像素、圆角外触摸不安装、连续画面采样、空位及多盘选择、长按取消和断连；完整安装后验证源文件系统卸载、未拔盘时阻止重启、拔盘后点击重启，另从已安装的虚拟盘启动并显示应用界面。打包测试通过。
+
+用户实机视频显示触摸选盘及长按安装，照片显示安装完成；**v6 的圆角、闪烁改善及拔盘重启尚未在实机验证。** QEMU 使用虚拟 tablet，不能证明实体触摸坐标和固件启动顺序；GRUB 本身不支持此触摸界面。先核对屏幕上选中的硬盘及数据备份，长按安装会清空整盘。
+
+**输出命名**：`<源文件名>_install[_debugui]_v<版本>.img`，版本取自 `EFI/installer-version`；安装器、启动菜单或构建内容有改动时递增该版本号。图形工具按此生成默认文件名，命令行构建也应沿用。早期的 `_install.img`、`_install_log.img`、`_install_log_diag.img` 和无版本号的 `_install_debugui.img` 为旧版。
 
 `fbdev` 在副本中备份原 Xorg 配置并应用单屏补丁；`original` 保留原显示配置。也可在 [USB IMG 工具](../burn_usb/readme.md)中选择源镜像并点击“构建 GLU 安装镜像…”。构建需管理员授权、loop 设备、能运行 32 位 x86 用户程序的 Linux 主机、约 4 GiB 输出空间及 `util-linux`、`e2fsprogs`、`dosfstools`、`cpio`、`gzip`、`patch` 等宿主工具。输出目录所在文件系统需支持硬链接和文件属主，建议使用本地 ext4；输出为当前用户所有（直接以 root 运行则归 root）。
 
@@ -407,7 +460,50 @@ sudo -A bash GLU_DCU_OS/EFI/build-install-image.sh \
 
 构建成功仅表示文件系统及 EFI 文件检查通过，不等同实体机安装或应用通过；源盘 UUID 被保留，避免同时连接 UUID 相同的克隆。单屏 fbdev 不自动匹配分辨率。Secure Boot 须关闭；I225 网卡驱动、触摸及应用仍需单独验证。
 
-自动构建脚本的 `fbdev` 和 `original` 两种选择均已使用上述原始镜像完成构建、检查和显示配置核对；新生成的 `fbdev` 镜像在断网 QEMU/OVMF 中启动到应用画面，仍提示 OS 版本不匹配。前述完整虚拟安装试验使用的是手工生成的安装镜像；自动构建生成的镜像尚未重复完整安装或实体机测试。
+#### 可复用的 QEMU 测试
+
+`tests/qemu-journal-install.py` 模拟虚拟 USB 非正常断电，验证日志回放和键盘安装，并保存安装后启动截图。`tests/qemu-touch-install.py` 使用虚拟 USB tablet，测试 v6 的按钮圆角与高度、连续画面、三条磁盘区域和空位、触摸取消、键盘回退、误触与断连保护、多盘选择及安装后拔盘重启。截图仍须人工检查；虚拟 tablet 不能证明实际 eGalax 触摸屏兼容或坐标正确。
+
+测试需要 Linux x86-64、可用的 `/dev/kvm`、`qemu-system-x86_64`、`qemu-img`、OVMF、Python 3 的 `pexpect` 和 Pillow；日志测试还需要 `dumpe2fs`。镜像须使用本项目的 GLU 安装镜像布局。指定尚不存在的工作目录；脚本只对新建目录里的镜像副本和虚拟磁盘写入，不修改输入镜像，也不使用实体目标磁盘。测试会保留日志、截图和数 GiB 至十余 GiB 的临时虚拟磁盘，检查结果后自行清理该工作目录。
+
+```sh
+python3 GLU_DCU_OS/tests/qemu-journal-install.py \
+  --image '/path/to/installer.img' --work-dir /tmp/glu-journal-test
+python3 GLU_DCU_OS/tests/qemu-touch-install.py \
+  --image '/path/to/installer-v6.img' --work-dir /tmp/glu-touch-test
+```
+
+默认使用 `/usr/share/OVMF`；其他位置可用 `--ovmf` 指定。当前触摸测试针对 v6 的界面布局。
+
+旧版自动构建脚本的 `fbdev` 和 `original` 两种选择均已使用上述原始镜像完成构建、检查和显示配置核对；新生成的 `fbdev` 镜像在断网 QEMU/OVMF 中启动到应用画面，仍提示 OS 版本不匹配。
+
+#### 安装日志分区
+
+新版自动构建的安装镜像在原两个 ext3 和第 3 个 EFI 分区之后，增加第 4 个分区：128 MiB FAT32，卷标 `GLULOG`。它是安装 U 盘上的独立读写分区，不会安装到本地目标盘。镜像大小为 4,280,287,232 字节，USB 容量须不小于此值。旧版三分区安装镜像不会自动产生此分区。
+
+选择安装菜单后，initramfs 通过源根分区定位同一设备的第 4 分区，确认 `GLULOG` 后尝试挂载；每次在新的 `run-XXXXXX` 目录保存：
+
+- `install.log`：来源检查、安装菜单、目标选择、分区、复制、检查及错误信息。输入本身不记录；选择结果和目标设备会记录。
+- `hardware.txt`：内核信息、CPU、内存、固件/主板、块设备型号、容量、扇区和序列号、PCI/USB 设备标识及启动时内核消息。
+- `kernel-final.txt`：安装器退出或检查出错时的内核消息快照。
+
+只采集硬件和安装诊断信息，不主动读取应用或医疗数据；硬件序列号、UUID 和内核消息仍可能包含设备标识，分享日志前应检查内容。日志从找到来源根设备并挂载日志分区后开始；更早的固件/GRUB 错误无法记录。日志挂载或写入失败时在控制台记录状态、继续安装，无法保证日志完整；若无法安全卸载已挂载的日志分区则停止并要求处理。文件系统同步写入有助于保留故障前记录，但突然断电或介质故障仍可能导致缺失。每次测试后应正常关机并安全卸载 U 盘，再在其他电脑打开 `GLULOG` 查看。
+
+实机照片中来源 `/usr/g` 报告需要日志恢复；这发生在目标盘选择之前。先前烧录回读通过并不能排除之后的普通启动、非正常断电、克隆 UUID 冲突或介质问题，也不能仅凭照片确定哪一种原因；不能据此认定重新烧录必然解决。
+
+2026-12-30 在隔离 QEMU/OVMF 使用日志版测试副本及独立的 64 GiB 虚拟磁盘：验证了预览、完整安装、日志分区缺失时继续、来源分区需要日志恢复时记录错误，以及多次记录分别保存；日志分区的离线检查通过。移除虚拟 USB 后目标盘进入应用画面，但仍提示 OS 版本不匹配。日志版尚未在实体机验证。生成的 `GLU/GLU5332266-5-CF5332268-5R6_install_log.img` SHA-256 为 `e21b03071bb88d79e87f7a9bfe6ab543eb277b9ca6d2c2e684d43c680046d25b`；它含经过核对的安装脚本及空白 `GLULOG` 分区，未写入实体 U 盘。
+
+#### 故障排查 shell
+
+安装 initramfs 检查失败后，会先结束日志记录并尝试卸载 `GLULOG`，再进入故障 shell；若卸载失败，必须先处理，不能直接拔 U 盘。故障 shell 提供诊断盘使用的 32 位静态 BusyBox，以及从匹配 WR6 来源复制的 `lsblk`、`lsusb`、`lspci`、`ethtool` 和设备 ID 数据库；不替换正常启动或安装流程使用的 shell。可以先运行 `ls /dev`、`lsblk`、`lsusb`、`lspci -nnk`、`dmesg` 和 `busybox --list`。交互命令的输出不会自动写入安装日志；可用照片记录。
+
+这是 root shell，部分工具可以改写磁盘或更改系统状态；先核对设备，不要执行写入、修复或挂载读写操作。它只增加用户空间工具，不增加网卡或其他驱动；旧设备数据库可能无法识别新硬件，数字 PCI/USB ID 仍可用于排查。`lsmod` 不显示编入内核的驱动。
+
+`needs_recovery` 指 ext3 文件系统有未完成的事务日志，恢复通常是重放该日志以使文件系统元数据一致，不是恢复安装日志，也不保证找回所有应用文件。安装器只在安装模式下对启动 U 盘自身回放日志，不修改原始镜像；手工处理时先保留原始镜像或备份，在未挂载的副本上评估并检查，确认身份及影响后再决定是否修复。
+
+诊断 BusyBox 来自 `GLU_Diagnosis/src/busybox/` 的 Ubuntu `busybox-static` 1.30.1 i386 包，目录另保留对应 BusyBox 上游源码、Ubuntu 修改和源码描述文件。该二进制静态链接 glibc 2.35-0ubuntu3.8；对外分发前须核实各组件许可和对应源码义务。Wind River 工具来自用户提供的系统，使用、保存或分发前也须确认授权。
+
+2026-12-30 构建 `GLU/GLU5332266-5-CF5332268-5R6_install_log_diag.img`，SHA-256 为 `56d90a8068884564bc52877a6e30a5247e3b4a031af338edd472a1c77a523191`。隔离 QEMU 使用需要恢复日志的来源副本，进入故障 shell 并运行 `ls /dev`、`lsblk`、`lsusb`、`lspci -nnk`、`ethtool --version` 和 `dmesg`；验证故障日志和 FAT 检查。另验证了无日志分区时的预览和向独立虚拟磁盘完整安装，安装日志与 FAT 检查通过。此版本尚未写入实体 U 盘，实体硬件及应用仍需验证。
 
 ## 启动限制与后续改进
 

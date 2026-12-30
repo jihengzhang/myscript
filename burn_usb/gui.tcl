@@ -1158,8 +1158,27 @@ proc buildInstaller {} {
         return
     }
     set source $::imagePath
+    set versionFile [file join [file dirname $::installerBuilder] installer-version]
+    if {[catch {
+        set stream [open $versionFile r]
+        set version [string trim [read $stream]]
+        close $stream
+    }] || $version eq ""} {
+        alert "缺少安装器版本文件，请使用完整安装包。"
+        return
+    }
+    set display [tk_messageBox -parent . -type yesnocancel -default yes -icon question \
+        -title "显示配置" -message "是否使用已测试的单屏 fbdev 配置？" \
+        -detail "选择“是”会在副本中备份并修改 Xorg 配置，不强制分辨率；选择“否”保留原配置。"]
+    if {$display eq "cancel"} return
+    set config [expr {$display eq "yes" ? "fbdev" : "original"}]
+    set debug [tk_messageBox -parent . -type yesnocancel -default no -icon warning \
+        -title "UI 调试模式" -message "是否启用 GLC_DEBUG 独立调试模式（仅用于测试）？" \
+        -detail "选择“是”会跳过 OS/设备版本匹配检查，不等待 OC/固件下载，直接显示应用界面；安装到本地盘后仍然有效。选择“否”保留正常检查。"]
+    if {$debug eq "cancel"} return
+    set suffix [expr {$debug eq "yes" ? "_install_debugui_v$version" : "_install_v$version"}]
     set output [tk_getSaveFile -parent . -title "保存新的 GLU 安装镜像（不能覆盖已有文件）" \
-        -initialdir [file dirname $source] -initialfile "[file rootname [file tail $source]]_install.img" \
+        -initialdir [file dirname $source] -initialfile "[file rootname [file tail $source]]$suffix.img" \
         -defaultextension .img -confirmoverwrite 0 \
         -filetypes {{{IMG 镜像} {.img .IMG}} {{所有文件} *}}]
     if {$output eq ""} return
@@ -1168,19 +1187,15 @@ proc buildInstaller {} {
         alert "输出文件已存在或目录不可用；请指定新的文件名。"
         return
     }
-    set display [tk_messageBox -parent . -type yesnocancel -default yes -icon question \
-        -title "显示配置" -message "是否使用已测试的单屏 fbdev 配置？" \
-        -detail "选择“是”会在副本中备份并修改 Xorg 配置，不强制分辨率；选择“否”保留原配置。"]
-    if {$display eq "cancel"} return
-    set config [expr {$display eq "yes" ? "fbdev" : "original"}]
     set answer [tk_messageBox -parent . -type yesno -default no -icon warning \
         -title "构建 GLU 安装测试镜像" \
         -message "仅支持已验证的 GLU5332266-5-CF5332268-5R6 原始镜像。" \
-        -detail "来源：$source\n输出：$output\n\n需要管理员授权、约 4 GiB 空间及支持硬链接的输出文件系统（建议本地 ext4）。原文件不会修改，不会直接写入 U 盘。用安装盘安装时会清空所选目标磁盘。继续？"]
+        -detail "来源：$source\n输出：$output\n调试模式：[expr {$debug eq "yes" ? "启用" : "未启用"}]\n\n镜像包含独立日志分区，会记录安装过程和硬件信息。需要管理员授权、约 4 GiB 空间及支持硬链接的输出文件系统（建议本地 ext4）。原文件不会修改，不会直接写入 U 盘。用安装盘安装时会清空所选目标磁盘。继续？"]
     if {$answer ne "yes"} return
     setBusy 1
     logLine "开始构建 GLU 安装测试镜像：$output"
     set command [list pkexec /bin/bash $::installerBuilder $source $output $config]
+    if {$debug eq "yes"} { lappend command debug-ui }
     runBackend $command {} "GLU 安装测试镜像已生成。" \
         "输出：$output\n请先在隔离环境验证；安装会清空目标磁盘。" "构建失败，请查看日志。" {} {}
 }
